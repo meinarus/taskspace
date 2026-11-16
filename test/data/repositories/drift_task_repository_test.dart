@@ -8,6 +8,61 @@ import 'package:taskspace/data/repositories/drift_task_repository.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 
 void main() {
+  test(
+    'Edits task fields and clears a removed deadline without duplicating it',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final repository = DriftTaskRepository(database);
+      final id = await repository.createTask(
+        TaskDraft(
+          title: 'Draft proposal',
+          dueAt: DateTime(2026, 11, 20),
+          priority: TaskPriority.high,
+        ),
+      );
+      final created = (await repository.getTask(id))!;
+      await repository.updateTask(
+        id,
+        const TaskDraft(
+          title: 'Revise proposal',
+          notes: 'Check requirements.',
+          priority: TaskPriority.low,
+        ),
+      );
+
+      final updated = (await repository.getTask(id))!;
+      expect(updated.title, 'Revise proposal');
+      expect(updated.notes, 'Check requirements.');
+      expect(updated.priority, TaskPriority.low);
+      expect(updated.dueAt, isNull);
+      expect(updated.createdAt, created.createdAt);
+      expect(await repository.watchTasks().first, hasLength(1));
+      await expectLater(
+        repository.updateTask(id, const TaskDraft(title: '  ')),
+        throwsArgumentError,
+      );
+      expect((await repository.getTask(id))!.title, 'Revise proposal');
+    },
+  );
+
+  test('Deleting a task removes it and editing a missing task does not recreate it', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = DriftTaskRepository(database);
+    final id = await repository.createTask(
+      const TaskDraft(title: 'Temporary task'),
+    );
+    await repository.deleteTask(id);
+    expect(await repository.getTask(id), isNull);
+    expect(await repository.watchTasks().first, isEmpty);
+    await expectLater(
+      repository.updateTask(id, const TaskDraft(title: 'Changed')),
+      throwsStateError,
+    );
+    expect(await repository.watchTasks().first, isEmpty);
+  });
+
   test('Creates tasks with trimmed text and optional deadlines', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);

@@ -7,7 +7,9 @@ import '../view_models/task_providers.dart';
 import 'task_format.dart';
 
 class TaskFormScreen extends ConsumerStatefulWidget {
-  const TaskFormScreen({super.key});
+  const TaskFormScreen({this.task, super.key});
+
+  final PlannerTask? task;
 
   @override
   ConsumerState<TaskFormScreen> createState() => _TaskFormScreenState();
@@ -15,10 +17,19 @@ class TaskFormScreen extends ConsumerStatefulWidget {
 
 class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _title = TextEditingController();
-  final _notes = TextEditingController();
+  late final TextEditingController _title;
+  late final TextEditingController _notes;
   TaskPriority _priority = TaskPriority.medium;
   DateTime? _dueAt;
+
+  @override
+  void initState() {
+    super.initState();
+    _title = TextEditingController(text: widget.task?.title ?? '');
+    _notes = TextEditingController(text: widget.task?.notes ?? '');
+    _priority = widget.task?.priority ?? TaskPriority.medium;
+    _dueAt = widget.task?.dueAt;
+  }
 
   @override
   void dispose() {
@@ -69,16 +80,20 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    final id = await ref
-        .read(taskActionsProvider.notifier)
-        .createTask(
-          TaskDraft(
-            title: _title.text,
-            notes: _notes.text,
-            dueAt: _dueAt,
-            priority: _priority,
-          ),
-        );
+    final draft = TaskDraft(
+      title: _title.text,
+      notes: _notes.text,
+      dueAt: _dueAt,
+      priority: _priority,
+    );
+    final actions = ref.read(taskActionsProvider.notifier);
+    int? id;
+    if (widget.task == null) {
+      id = await actions.createTask(draft);
+    } else {
+      final saved = await actions.updateTask(widget.task!.id, draft);
+      if (saved) id = widget.task!.id;
+    }
     if (mounted && id != null) context.go('/tasks/$id');
   }
 
@@ -90,7 +105,9 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     return PopScope(
       canPop: !saving,
       child: Scaffold(
-        appBar: AppBar(title: const Text('New task')),
+        appBar: AppBar(
+          title: Text(widget.task == null ? 'New task' : 'Edit task'),
+        ),
         body: SafeArea(
           child: Align(
             alignment: Alignment.topCenter,
@@ -198,7 +215,13 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.check),
-                      label: Text(saving ? 'Saving…' : 'Create task'),
+                      label: Text(
+                        saving
+                            ? 'Saving…'
+                            : widget.task == null
+                            ? 'Create task'
+                            : 'Save changes',
+                      ),
                     ),
                   ],
                 ),

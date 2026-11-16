@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
+import '../../../../data/repositories/task_repository.dart';
 import '../../../../domain/models/planner_task.dart';
 
 final tasksProvider = StreamProvider.autoDispose<List<PlannerTask>>((ref) {
@@ -32,6 +33,30 @@ class TaskActions extends Notifier<AsyncValue<void>> {
     } catch (error, stackTrace) {
       if (ref.mounted) state = AsyncError(error, stackTrace);
       return null;
+    }
+  }
+
+  Future<bool> updateTask(int id, TaskDraft draft) =>
+      _changeTask(id, (repository) => repository.updateTask(id, draft));
+
+  Future<bool> deleteTask(int id) =>
+      _changeTask(id, (repository) => repository.deleteTask(id));
+
+  Future<bool> _changeTask(
+    int id,
+    Future<void> Function(TaskRepository) operation,
+  ) async {
+    state = const AsyncLoading();
+    try {
+      await operation(ref.read(taskRepositoryProvider));
+      if (ref.mounted) {
+        ref.invalidate(taskProvider(id));
+        state = const AsyncData(null);
+      }
+      return true;
+    } catch (error, stackTrace) {
+      if (ref.mounted) state = AsyncError(error, stackTrace);
+      return false;
     }
   }
 }

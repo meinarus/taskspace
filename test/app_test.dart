@@ -8,7 +8,9 @@ void main() {
   testWidgets('App starts at the home route', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [tasksProvider.overrideWith((ref) => Stream.value(const []))],
+        overrides: [
+          tasksProvider.overrideWith((ref) => Stream.value(const [])),
+        ],
         child: const TaskspaceApp(),
       ),
     );

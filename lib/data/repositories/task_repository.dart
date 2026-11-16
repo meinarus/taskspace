@@ -4,4 +4,6 @@ abstract class TaskRepository {
   Stream<List<PlannerTask>> watchTasks();
   Future<PlannerTask?> getTask(int id);
   Future<int> createTask(TaskDraft draft);
+  Future<void> updateTask(int id, TaskDraft draft);
+  Future<void> deleteTask(int id);
 }
