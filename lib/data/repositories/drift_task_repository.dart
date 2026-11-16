@@ -74,6 +74,26 @@ class DriftTaskRepository implements TaskRepository {
     if (deleted == 0) throw StateError('Task no longer exists.');
   }
 
+  @override
+  Future<void> setCompleted(int id, bool completed) async {
+    final now = DateTime.now();
+    final changed =
+        await (_database.update(_database.tasks)..where(
+              (task) =>
+                  task.id.equals(id) & task.isCompleted.equals(!completed),
+            ))
+            .write(
+              TasksCompanion(
+                isCompleted: Value(completed),
+                completedAt: Value(completed ? now : null),
+                updatedAt: Value(now),
+              ),
+            );
+    if (changed == 0 && await getTask(id) == null) {
+      throw StateError('Task no longer exists.');
+    }
+  }
+
   PlannerTask _toTask(TaskRecord row) => PlannerTask(
     id: row.id,
     title: row.title,

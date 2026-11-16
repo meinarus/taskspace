@@ -8,6 +8,36 @@ import 'package:taskspace/data/repositories/drift_task_repository.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 
 void main() {
+  test('Completion can be reversed and editing preserves its status', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = DriftTaskRepository(database);
+    final id = await repository.createTask(
+      const TaskDraft(title: 'Finish report'),
+    );
+    await repository.setCompleted(id, true);
+    final completed = (await repository.getTask(id))!;
+    expect(completed.isCompleted, isTrue);
+    expect(completed.completedAt, isNotNull);
+    await repository.setCompleted(id, true);
+    expect((await repository.getTask(id))!.completedAt, completed.completedAt);
+
+    await repository.updateTask(
+      id,
+      const TaskDraft(title: 'Finish revised report'),
+    );
+    final edited = (await repository.getTask(id))!;
+    expect(edited.isCompleted, isTrue);
+    expect(edited.completedAt, completed.completedAt);
+
+    await repository.setCompleted(id, false);
+    final reopened = (await repository.getTask(id))!;
+    expect(reopened.isCompleted, isFalse);
+    expect(reopened.completedAt, isNull);
+    expect(reopened.title, 'Finish revised report');
+    await expectLater(repository.setCompleted(-1, true), throwsStateError);
+  });
+
   test(
     'Edits task fields and clears a removed deadline without duplicating it',
     () async {

@@ -6,4 +6,5 @@ abstract class TaskRepository {
   Future<int> createTask(TaskDraft draft);
   Future<void> updateTask(int id, TaskDraft draft);
   Future<void> deleteTask(int id);
+  Future<void> setCompleted(int id, bool completed);
 }

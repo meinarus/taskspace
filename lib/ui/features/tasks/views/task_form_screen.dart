@@ -21,6 +21,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
   late final TextEditingController _notes;
   TaskPriority _priority = TaskPriority.medium;
   DateTime? _dueAt;
+  bool _saveAttempted = false;
 
   @override
   void initState() {
@@ -79,7 +80,9 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
   }
 
   Future<void> _save() async {
+    if (ref.read(taskActionsProvider).isLoading) return;
     if (!_formKey.currentState!.validate()) return;
+    _saveAttempted = true;
     final draft = TaskDraft(
       title: _title.text,
       notes: _notes.text,
@@ -198,7 +201,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
-                    if (saveState.hasError) ...[
+                    if (_saveAttempted && saveState.hasError) ...[
                       Text(
                         'Could not save the task. Try again.',
                         style: TextStyle(

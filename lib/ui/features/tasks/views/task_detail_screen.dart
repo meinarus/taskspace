@@ -93,6 +93,31 @@ class TaskDetailScreen extends ConsumerWidget {
                     const SizedBox(height: 4),
                     Text(task.priority.label),
                     const SizedBox(height: 24),
+                    FilledButton.tonalIcon(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              final saved = await ref
+                                  .read(taskActionsProvider.notifier)
+                                  .setCompleted(task.id, !task.isCompleted);
+                              if (!saved && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Could not update the task. Try again.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                      icon: Icon(task.isCompleted ? Icons.undo : Icons.check),
+                      label: Text(
+                        task.isCompleted
+                            ? 'Mark as pending'
+                            : 'Mark as completed',
+                      ),
+                    ),
+                    const SizedBox(height: 24),
                     const Divider(),
                     const SizedBox(height: 16),
                     Text('Notes', style: theme.textTheme.titleMedium),

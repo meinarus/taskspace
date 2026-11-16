@@ -42,6 +42,9 @@ class TaskActions extends Notifier<AsyncValue<void>> {
   Future<bool> deleteTask(int id) =>
       _changeTask(id, (repository) => repository.deleteTask(id));
 
+  Future<bool> setCompleted(int id, bool completed) =>
+      _changeTask(id, (repository) => repository.setCompleted(id, completed));
+
   Future<bool> _changeTask(
     int id,
     Future<void> Function(TaskRepository) operation,

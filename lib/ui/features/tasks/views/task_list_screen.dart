@@ -89,13 +89,13 @@ class _EmptyTasks extends StatelessWidget {
   }
 }
 
-class _TaskRow extends StatelessWidget {
+class _TaskRow extends ConsumerWidget {
   const _TaskRow({required this.task});
 
   final PlannerTask task;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final overdue =
         !task.isCompleted &&
@@ -104,7 +104,35 @@ class _TaskRow extends StatelessWidget {
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-      title: Text(task.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      leading: Checkbox(
+        value: task.isCompleted,
+        semanticLabel: task.isCompleted
+            ? 'Mark ${task.title} as pending'
+            : 'Complete ${task.title}',
+        onChanged: ref.watch(taskActionsProvider).isLoading
+            ? null
+            : (value) async {
+                final saved = await ref
+                    .read(taskActionsProvider.notifier)
+                    .setCompleted(task.id, value!);
+                if (!saved && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Could not update the task. Try again.'),
+                    ),
+                  );
+                }
+              },
+      ),
+      title: Text(
+        task.title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          decoration: task.isCompleted ? TextDecoration.lineThrough : null,
+          color: task.isCompleted ? theme.colorScheme.onSurfaceVariant : null,
+        ),
+      ),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Column(
@@ -115,7 +143,11 @@ class _TaskRow extends StatelessWidget {
               style: TextStyle(color: overdue ? theme.colorScheme.error : null),
             ),
             const SizedBox(height: 4),
-            Text('${task.priority.label} priority'),
+            Text(
+              task.isCompleted
+                  ? 'Completed'
+                  : '${task.priority.label} priority',
+            ),
           ],
         ),
       ),
