@@ -138,6 +138,7 @@ void main() {
           priority: TaskPriority.high,
         ),
       );
+      await DriftTaskRepository(database).setCompleted(id, true);
     } finally {
       await database.close();
     }
@@ -149,5 +150,7 @@ void main() {
     expect(restored.notes, 'Include the diagrams.');
     expect(restored.dueAt, dueAt);
     expect(restored.priority, TaskPriority.high);
+    expect(restored.isCompleted, isTrue);
+    expect(restored.completedAt, isNotNull);
   });
 }

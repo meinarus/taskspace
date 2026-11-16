@@ -1,0 +1,225 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:taskspace/app/app.dart';
+import 'package:taskspace/app/providers.dart';
+import 'package:taskspace/domain/models/planner_task.dart';
+import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
+
+import '../../../support/memory_task_repository.dart';
+
+Future<void> launchApp(
+  WidgetTester tester,
+  MemoryTaskRepository repository,
+) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [taskRepositoryProvider.overrideWithValue(repository)],
+      child: const TaskspaceApp(),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> tapText(WidgetTester tester, String text) async {
+  final finder = find.text(text);
+  if (finder.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      finder,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  late MemoryTaskRepository repository;
+
+  setUp(() {
+    repository = MemoryTaskRepository();
+  });
+  tearDown(() async {
+    await repository.close();
+  });
+
+  testWidgets('Creates, edits, completes, reopens, and deletes a task', (
+    tester,
+  ) async {
+    await launchApp(tester, repository);
+    await tapText(tester, 'New task');
+    await tester.enterText(find.byType(TextFormField).first, 'Write proposal');
+    await tester.enterText(
+      find.byType(TextFormField).last,
+      'Include diagrams.',
+    );
+    await tapText(tester, 'Create task');
+    expect(find.text('Task details'), findsOneWidget);
+    expect(find.text('Write proposal'), findsOneWidget);
+    expect(find.text('Include diagrams.'), findsOneWidget);
+    expect(repository.records, hasLength(1));
+
+    await tester.tap(find.byTooltip('Edit task'));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(TextFormField, 'Write proposal'),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextFormField).first, 'Revise proposal');
+    await tapText(tester, 'Save changes');
+    expect(find.text('Revise proposal'), findsOneWidget);
+    expect(find.text('Include diagrams.'), findsOneWidget);
+
+    await tapText(tester, 'Mark as completed');
+    expect(find.text('Mark as pending'), findsOneWidget);
+    expect(repository.records.values.single.isCompleted, isTrue);
+    await tapText(tester, 'Mark as pending');
+    expect(repository.records.values.single.isCompleted, isFalse);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tasks'), findsOneWidget);
+    expect(find.text('Revise proposal'), findsOneWidget);
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(repository.records.values.single.isCompleted, isTrue);
+    expect(find.text('Completed'), findsOneWidget);
+
+    await tapText(tester, 'Revise proposal');
+    await tester.tap(find.byTooltip('Delete task'));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Cancel');
+    expect(repository.records, hasLength(1));
+    await tester.tap(find.byTooltip('Delete task'));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Delete task');
+    expect(find.text('No tasks yet'), findsOneWidget);
+    expect(repository.records, isEmpty);
+  });
+
+  testWidgets(
+    'Blank titles are rejected and failed saves retain input for retry',
+    (tester) async {
+      await launchApp(tester, repository);
+      await tapText(tester, 'New task');
+      await tester.enterText(find.byType(TextFormField).first, '   ');
+      await tapText(tester, 'Create task');
+      expect(find.text('Enter a task title.'), findsOneWidget);
+      expect(repository.records, isEmpty);
+
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Study for quiz',
+      );
+      await tester.enterText(find.byType(TextFormField).last, 'Chapter 3');
+      repository.failWrites = true;
+      await tapText(tester, 'Create task');
+      expect(find.text('Could not save the task. Try again.'), findsOneWidget);
+      expect(
+        find.widgetWithText(TextFormField, 'Study for quiz'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(TextFormField, 'Chapter 3'), findsOneWidget);
+
+      repository.failWrites = false;
+      await tapText(tester, 'Create task');
+      expect(find.text('Task details'), findsOneWidget);
+      expect(repository.records, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'Deadlines and priorities can be changed and a deadline removed',
+    (tester) async {
+      final id = await repository.createTask(
+        TaskDraft(
+          title: 'Read notes',
+          priority: TaskPriority.high,
+          dueAt: DateTime(2026, 11, 20, 9),
+        ),
+      );
+      await launchApp(tester, repository);
+      await tapText(tester, 'Read notes');
+      await tester.tap(find.byTooltip('Edit task'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Remove deadline');
+      expect(find.text('No deadline'), findsOneWidget);
+      await tester.tap(find.byType(DropdownButtonFormField<TaskPriority>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Low').last);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Save changes');
+      expect(repository.records[id]!.dueAt, isNull);
+      expect(repository.records[id]!.priority, TaskPriority.low);
+    },
+  );
+
+  testWidgets('Creates a task with a deadline and a selected priority', (
+    tester,
+  ) async {
+    await launchApp(tester, repository);
+    await tapText(tester, 'New task');
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'Prepare presentation',
+    );
+    await tapText(tester, 'Add date');
+    await tapText(tester, 'OK');
+    await tapText(tester, 'Change time');
+    await tapText(tester, 'OK');
+    await tester.tap(find.byType(DropdownButtonFormField<TaskPriority>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('High').last);
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Create task');
+    final task = repository.records.values.single;
+    expect(task.dueAt, isNotNull);
+    expect(task.dueAt!.hour, 23);
+    expect(task.dueAt!.minute, 59);
+    expect(task.priority, TaskPriority.high);
+    expect(find.text('No deadline'), findsNothing);
+  });
+
+  testWidgets('Task list errors offer a retry', (tester) async {
+    var attempts = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tasksProvider.overrideWith((ref) {
+            attempts++;
+            return attempts == 1
+                ? Stream.error(StateError('Unavailable'))
+                : Stream.value(const []);
+          }),
+        ],
+        child: const TaskspaceApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load tasks.'), findsOneWidget);
+    await tapText(tester, 'Try again');
+    expect(find.text('No tasks yet'), findsOneWidget);
+  });
+
+  testWidgets('Task form fits a narrow screen with large text and a keyboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await launchApp(tester, repository);
+    await tapText(tester, 'New task');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Read chapter 4');
+    await tapText(tester, 'Create task');
+    expect(repository.records, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+}
