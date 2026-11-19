@@ -4,11 +4,13 @@ A student task and class schedule planner with Brightspace integration.
 
 ## Development status
 
-Initial setup is complete, including a basic home screen, Riverpod, GoRouter, and Material 3 light and dark themes.
+Task management is available: create, view, edit, delete, and complete tasks with optional deadlines, priorities, and notes. Tasks are saved locally and remain available after restarting the app.
+
+The interface supports light and dark themes. The app creates its SQLite database automatically.
 
 ## Planned features
 
-- Tasks with deadlines, priorities, notes, and subject, folder, or label organization.
+- Task organization by subject, folder, or label.
 - Brightspace course selection and assignment/quiz synchronization without duplicate entries.
 - Weekly class schedules, a daily overview, and planner views.
 - Task and class reminders, recurring tasks, search, and filtering.
@@ -70,7 +72,7 @@ lib/
   domain/models/        Application models
   ui/
     core/theme/         Shared Material theme
-    features/home/      Home screen
+    features/tasks/     Task list, details, forms, and state management
 test/                   Automated tests
 android/                Android configuration and native code
 ```
@@ -84,6 +86,12 @@ dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test
 flutter build apk --debug
+```
+
+After changing the database tables, regenerate the Drift code:
+
+```sh
+dart run build_runner build
 ```
 
 ## Team workflow
