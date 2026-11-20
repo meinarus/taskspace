@@ -8,11 +8,13 @@ Task management is available: create, view, edit, delete, and complete tasks wit
 
 Tasks can have one subject, one folder, and multiple labels. Open **Organize tasks** to manage these groups and browse their tasks. Deleting a group keeps its tasks and removes the assignment.
 
+Open **Brightspace** from the task list to connect your school account and choose courses. **Manage courses** lets you change the selection anytime. Courses do not need to be pinned in Brightspace.
+
 The interface supports light and dark themes. The app creates and upgrades its SQLite database automatically.
 
 ## Planned features
 
-- Brightspace course selection and assignment/quiz synchronization without duplicate entries.
+- Brightspace assignment and quiz imports, with synchronization that avoids duplicate entries.
 - Weekly class schedules, a daily overview, and planner views.
 - Task and class reminders, recurring tasks, search, and filtering.
 - Separate Android home-screen widgets for tasks and classes.
@@ -60,6 +62,16 @@ flutter config --jdk-dir="<path-to-jdk>"
 
 This setting applies to all Flutter projects on your machine.
 
+## Connecting Brightspace
+
+Enter your school’s HTTPS Brightspace address and sign in on the page that opens. Tap **Continue**, choose your courses, and save the selection. **Refresh courses** loads your latest accessible enrollments.
+
+Taskspace saves the session securely on the device. It does not store your school password. If Brightspace expires the session, use **Reconnect Brightspace** to sign in again. Your course choices stay saved, and you can still manage the saved selection offline.
+
+Disconnecting removes the saved connection and course choices from Taskspace. It keeps your tasks and does not sign you out on other devices. Android automatic backup and device transfer are disabled to keep the saved session on this device.
+
+The login flow needs verification against the school’s live sign-in page on Android. Automated checks cover the API responses, session handling, and course selection.
+
 ## Project structure
 
 ```text
@@ -75,6 +87,7 @@ lib/
     core/theme/         Shared Material theme
     features/tasks/     Task list, details, forms, and state management
     features/organization/  Subjects, folders, labels, and group views
+    features/brightspace/   Account connection and course selection
 test/                   Automated tests
 android/                Android configuration and native code
 ```
