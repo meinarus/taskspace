@@ -28,6 +28,7 @@ class BrightspaceRepository {
         userId: result.userId,
         displayName: result.displayName,
         courses: result.courses,
+        semesterDetailsUnavailable: result.semesterDetailsUnavailable,
         selectedCourseIds: sameAccount
             ? previous!.account.selectedCourseIds
             : {},
@@ -57,6 +58,7 @@ class BrightspaceRepository {
           userId: result.userId,
           displayName: result.displayName,
           courses: result.courses,
+          semesterDetailsUnavailable: result.semesterDetailsUnavailable,
           selectedCourseIds: stored.account.selectedCourseIds,
         ),
         credentials: credentials,
@@ -130,12 +132,24 @@ class BrightspaceRepository {
             id: course['id'] as String,
             name: course['name'] as String,
             code: course['code'] as String,
+            pinnedAt: DateTime.tryParse(course['pinnedAt'] as String? ?? ''),
+            semesters: List.unmodifiable(
+              (course['semesters'] as List<dynamic>? ?? []).map((value) {
+                final semester = value as Map<String, dynamic>;
+                return BrightspaceSemester(
+                  id: semester['id'] as String,
+                  name: semester['name'] as String,
+                );
+              }),
+            ),
           );
         }).toList(),
         selectedCourseIds: (data['selectedCourseIds'] as List<dynamic>)
             .cast<String>()
             .toSet(),
         needsReconnect: credentials == null,
+        semesterDetailsUnavailable:
+            data['semesterDetailsUnavailable'] as bool? ?? false,
       );
       return _StoredConnection(
         account: account,
@@ -158,13 +172,24 @@ class BrightspaceRepository {
           'displayName': stored.account.displayName,
           'courses': [
             for (final course in stored.account.courses)
-              {'id': course.id, 'name': course.name, 'code': course.code},
+              {
+                'id': course.id,
+                'name': course.name,
+                'code': course.code,
+                'pinnedAt': course.pinnedAt?.toUtc().toIso8601String(),
+                'semesters': [
+                  for (final semester in course.semesters)
+                    {'id': semester.id, 'name': semester.name},
+                ],
+              },
           ],
           'selectedCourseIds': stored.account.selectedCourseIds.toList()
             ..sort(),
           'cookies': stored.credentials?.cookies,
           'lpVersion': stored.lpVersion,
           'leVersion': stored.leVersion,
+          'semesterDetailsUnavailable':
+              stored.account.semesterDetailsUnavailable,
         }),
       );
     } catch (_) {

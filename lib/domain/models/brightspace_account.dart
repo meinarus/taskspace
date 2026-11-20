@@ -1,13 +1,35 @@
+class BrightspaceSemester {
+  const BrightspaceSemester({required this.id, required this.name});
+
+  final String id;
+  final String name;
+}
+
 class BrightspaceCourse {
   const BrightspaceCourse({
     required this.id,
     required this.name,
     this.code = '',
+    this.pinnedAt,
+    this.semesters = const [],
   });
 
   final String id;
   final String name;
   final String code;
+  final DateTime? pinnedAt;
+  final List<BrightspaceSemester> semesters;
+
+  bool get isPinned => pinnedAt != null;
+
+  BrightspaceCourse withSemesters(List<BrightspaceSemester> semesters) =>
+      BrightspaceCourse(
+        id: id,
+        name: name,
+        code: code,
+        pinnedAt: pinnedAt,
+        semesters: List.unmodifiable(semesters),
+      );
 }
 
 class BrightspaceAccount {
@@ -18,6 +40,7 @@ class BrightspaceAccount {
     required List<BrightspaceCourse> courses,
     required Set<String> selectedCourseIds,
     this.needsReconnect = false,
+    this.semesterDetailsUnavailable = false,
   }) : courses = List.unmodifiable(courses),
        selectedCourseIds = Set.unmodifiable(selectedCourseIds);
 
@@ -27,6 +50,7 @@ class BrightspaceAccount {
   final List<BrightspaceCourse> courses;
   final Set<String> selectedCourseIds;
   final bool needsReconnect;
+  final bool semesterDetailsUnavailable;
 
   BrightspaceAccount copyWith({
     Set<String>? selectedCourseIds,
@@ -38,6 +62,7 @@ class BrightspaceAccount {
     courses: courses,
     selectedCourseIds: selectedCourseIds ?? this.selectedCourseIds,
     needsReconnect: needsReconnect ?? this.needsReconnect,
+    semesterDetailsUnavailable: semesterDetailsUnavailable,
   );
 }
 

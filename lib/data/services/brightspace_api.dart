@@ -26,6 +26,7 @@ class BrightspaceApiResult {
     required this.lpVersion,
     required this.leVersion,
     required this.courses,
+    this.semesterDetailsUnavailable = false,
   });
 
   final String userId;
@@ -33,6 +34,7 @@ class BrightspaceApiResult {
   final String lpVersion;
   final String leVersion;
   final List<BrightspaceCourse> courses;
+  final bool semesterDetailsUnavailable;
 }
 
 class BrightspaceApi {
@@ -115,6 +117,9 @@ class BrightspaceApi {
             id: id,
             name: title.trim(),
             code: unit['Code'] is String ? unit['Code'] as String : '',
+            pinnedAt: enrollment['PinDate'] is String
+                ? DateTime.tryParse(enrollment['PinDate'] as String)
+                : null,
           );
         }
         final paging = pageMap['PagingInfo'] as Map;
@@ -127,14 +132,24 @@ class BrightspaceApi {
         bookmark = paging['Bookmark'] as String;
         if (!bookmarks.add(bookmark)) _invalid();
       } while (true);
+      final semesterDetailsUnavailable = await _loadSemesters(
+        root,
+        lp,
+        credentials,
+        courses,
+      );
       final sorted = courses.values.toList()
-        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        ..sort((a, b) {
+          if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
       return BrightspaceApiResult(
         userId: _id(userMap['Identifier'])!,
         displayName: name.isEmpty ? 'Brightspace account' : name,
         lpVersion: lp,
         leVersion: le,
         courses: sorted,
+        semesterDetailsUnavailable: semesterDetailsUnavailable,
       );
     } on BrightspaceException {
       rethrow;
@@ -146,11 +161,88 @@ class BrightspaceApi {
     }
   }
 
+  Future<bool> _loadSemesters(
+    String root,
+    String lp,
+    BrightspaceCredentials credentials,
+    Map<String, BrightspaceCourse> courses,
+  ) async {
+    final parts = lp.split('.').map(int.parse).toList();
+    final supportsMultiple = parts[0] > 1 || parts[0] == 1 && parts[1] >= 55;
+    final route = supportsMultiple ? 'parents' : 'parentorgunits';
+    final ids = courses.keys.toList();
+    var unavailable = false;
+    // Brightspace accepts at most 25 course IDs per parent lookup.
+    for (var offset = 0; offset < ids.length; offset += 25) {
+      final batch = ids.skip(offset).take(25).toSet();
+      try {
+        final data = await _get(
+          root,
+          '/d2l/api/lp/$lp/courses/$route',
+          credentials,
+          query: {'orgUnitIdsCSV': batch.join(',')},
+          allowUnavailable: true,
+        );
+        if (data == null) {
+          unavailable = true;
+          continue;
+        }
+        if (data is! List) _invalid();
+        final parsed = <String, List<BrightspaceSemester>>{};
+        for (final item in data) {
+          if (item is! Map) _invalid();
+          final courseId = _id(item['CourseOfferingId']);
+          if (courseId == null || !batch.contains(courseId)) _invalid();
+          if (!item.containsKey(supportsMultiple ? 'Semesters' : 'Semester')) {
+            _invalid();
+          }
+          final Object? raw = supportsMultiple
+              ? item['Semesters']
+              : item['Semester'];
+          final List<dynamic> semesters;
+          if (raw == null) {
+            semesters = [];
+          } else if (supportsMultiple && raw is List) {
+            semesters = raw;
+          } else if (!supportsMultiple && raw is Map) {
+            semesters = [raw];
+          } else {
+            _invalid();
+          }
+          final terms = <String, BrightspaceSemester>{};
+          for (final semester in semesters) {
+            if (semester is! Map) _invalid();
+            final id = _id(semester['Identifier']);
+            final name = semester['Name'];
+            if (id == null || name is! String || name.trim().isEmpty) {
+              _invalid();
+            }
+            terms[id] = BrightspaceSemester(id: id, name: name.trim());
+          }
+          parsed[courseId] = terms.values.toList();
+        }
+        if (!parsed.keys.toSet().containsAll(batch)) unavailable = true;
+        for (final entry in parsed.entries) {
+          courses[entry.key] = courses[entry.key]!.withSemesters(entry.value);
+        }
+      } on BrightspaceException catch (error) {
+        if (error.kind == BrightspaceFailure.expired) rethrow;
+        unavailable = true;
+      } on DioException {
+        unavailable = true;
+      } on FormatException {
+        unavailable = true;
+      }
+    }
+    return unavailable;
+  }
+
   Future<Object?> _get(
     String origin,
     String path,
     BrightspaceCredentials credentials, {
     Map<String, String>? query,
+    bool allowUnavailable = false,
   }) async {
     final response = await _client.get<dynamic>(
       '$origin$path',
@@ -178,6 +270,7 @@ class BrightspaceApi {
                 body is String && body.trimLeft().startsWith('<')))) {
       throw const BrightspaceException(BrightspaceFailure.expired);
     }
+    if (allowUnavailable && (status == 403 || status == 404)) return null;
     if (status == 403) {
       throw const BrightspaceException(BrightspaceFailure.denied);
     }
