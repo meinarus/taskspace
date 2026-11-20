@@ -20,6 +20,11 @@ class TaskListScreen extends ConsumerWidget {
         title: Text(group?.name ?? 'Tasks'),
         actions: [
           IconButton(
+            tooltip: 'Brightspace',
+            icon: const Icon(Icons.school_outlined),
+            onPressed: () => context.push('/brightspace'),
+          ),
+          IconButton(
             tooltip: 'Organize tasks',
             icon: const Icon(Icons.folder_outlined),
             onPressed: () => context.push('/organization'),

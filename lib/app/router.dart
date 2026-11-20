@@ -8,6 +8,9 @@ import '../ui/features/tasks/views/task_list_screen.dart';
 import '../ui/features/organization/views/organization_screen.dart';
 import '../ui/features/organization/views/organization_tasks_screen.dart';
 import '../domain/models/task_organization.dart';
+import '../ui/features/brightspace/views/brightspace_screen.dart';
+import '../ui/features/brightspace/views/brightspace_login_screen.dart';
+import '../ui/features/brightspace/views/brightspace_courses_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
@@ -17,6 +20,22 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'tasks',
         builder: (context, state) => const TaskListScreen(),
         routes: [
+          GoRoute(
+            path: 'brightspace',
+            builder: (context, state) => const BrightspaceScreen(),
+            routes: [
+              GoRoute(
+                path: 'login',
+                builder: (context, state) => BrightspaceLoginScreen(
+                  origin: state.extra is String ? state.extra as String : '',
+                ),
+              ),
+              GoRoute(
+                path: 'courses',
+                builder: (context, state) => const BrightspaceCoursesScreen(),
+              ),
+            ],
+          ),
           GoRoute(
             path: 'organization',
             builder: (context, state) => const OrganizationScreen(),
