@@ -29,8 +29,9 @@ class MemoryOrganizationRepository implements OrganizationRepository {
   String _validate(OrganizationKind kind, String name, [int? id]) {
     if (failWrites) throw StateError('Storage unavailable');
     final trimmed = name.trim();
-    if (trimmed.isEmpty)
+    if (trimmed.isEmpty) {
       throw OrganizationException('Enter a ${kind.singular} name.');
+    }
     if (_items[kind]!.values.any(
       (item) =>
           item.id != id && item.name.toLowerCase() == trimmed.toLowerCase(),

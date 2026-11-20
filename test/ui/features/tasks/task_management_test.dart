@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
+import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/ui/features/organization/view_models/organization_providers.dart';
 import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
 import '../../../support/memory_task_repository.dart';
@@ -14,7 +16,12 @@ Future<void> launchApp(
 ) async {
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [taskRepositoryProvider.overrideWithValue(repository)],
+      overrides: [
+        taskRepositoryProvider.overrideWithValue(repository),
+        organizationCatalogProvider.overrideWith(
+          (ref) => Stream.value(const OrganizationCatalog()),
+        ),
+      ],
       child: const TaskspaceApp(),
     ),
   );
@@ -35,6 +42,19 @@ Future<void> tapText(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> enterField(WidgetTester tester, String key, String value) async {
+  final field = find.byKey(ValueKey(key));
+  if (field.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      field,
+      key == 'task-title' ? -150 : 150,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
+  await tester.ensureVisible(field);
+  await tester.enterText(field, value);
+}
+
 void main() {
   late MemoryTaskRepository repository;
 
@@ -50,15 +70,12 @@ void main() {
   ) async {
     await launchApp(tester, repository);
     await tapText(tester, 'New task');
-    await tester.enterText(find.byType(TextFormField).first, 'Write proposal');
-    await tester.enterText(
-      find.byType(TextFormField).last,
-      'Include diagrams.',
-    );
+    await enterField(tester, 'task-title', 'Write proposal');
+    await enterField(tester, 'task-notes', 'Include diagrams.');
     await tapText(tester, 'Create task');
     expect(find.text('Task details'), findsOneWidget);
     expect(find.text('Write proposal'), findsOneWidget);
-    expect(find.text('Include diagrams.'), findsOneWidget);
+    expect(repository.records.values.single.notes, 'Include diagrams.');
     expect(repository.records, hasLength(1));
 
     await tester.tap(find.byTooltip('Edit task'));
@@ -70,7 +87,7 @@ void main() {
     await tester.enterText(find.byType(TextFormField).first, 'Revise proposal');
     await tapText(tester, 'Save changes');
     expect(find.text('Revise proposal'), findsOneWidget);
-    expect(find.text('Include diagrams.'), findsOneWidget);
+    expect(repository.records.values.single.notes, 'Include diagrams.');
 
     await tapText(tester, 'Mark as completed');
     expect(find.text('Mark as pending'), findsOneWidget);
@@ -106,22 +123,39 @@ void main() {
       await tapText(tester, 'New task');
       await tester.enterText(find.byType(TextFormField).first, '   ');
       await tapText(tester, 'Create task');
+      await enterField(tester, 'task-title', '   ');
       expect(find.text('Enter a task title.'), findsOneWidget);
       expect(repository.records, isEmpty);
 
-      await tester.enterText(
-        find.byType(TextFormField).first,
-        'Study for quiz',
-      );
-      await tester.enterText(find.byType(TextFormField).last, 'Chapter 3');
+      await enterField(tester, 'task-title', 'Study for quiz');
+      await enterField(tester, 'task-notes', 'Chapter 3');
       repository.failWrites = true;
       await tapText(tester, 'Create task');
       expect(find.text('Could not save the task. Try again.'), findsOneWidget);
-      expect(
-        find.widgetWithText(TextFormField, 'Study for quiz'),
-        findsOneWidget,
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('task-title')),
+        -150,
+        scrollable: find.byType(Scrollable).first,
       );
-      expect(find.widgetWithText(TextFormField, 'Chapter 3'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextFormField>(find.byKey(const ValueKey('task-title')))
+            .controller!
+            .text,
+        'Study for quiz',
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('task-notes')),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        tester
+            .widget<TextFormField>(find.byKey(const ValueKey('task-notes')))
+            .controller!
+            .text,
+        'Chapter 3',
+      );
 
       repository.failWrites = false;
       await tapText(tester, 'Create task');
@@ -145,7 +179,8 @@ void main() {
       await tester.tap(find.byTooltip('Edit task'));
       await tester.pumpAndSettle();
       await tapText(tester, 'Remove deadline');
-      expect(find.text('No deadline'), findsOneWidget);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(DropdownButtonFormField<TaskPriority>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Low').last);

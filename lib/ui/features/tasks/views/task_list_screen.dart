@@ -3,17 +3,21 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/planner_task.dart';
+import '../../../../domain/models/task_organization.dart';
+import '../../organization/views/task_organization_badges.dart';
 import '../view_models/task_providers.dart';
 import 'task_format.dart';
 
 class TaskListScreen extends ConsumerWidget {
-  const TaskListScreen({super.key});
+  const TaskListScreen({this.group, super.key});
+
+  final OrganizationItem? group;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Tasks'),
+        title: Text(group?.name ?? 'Tasks'),
         actions: [
           IconButton(
             tooltip: 'Organize tasks',
@@ -26,40 +30,49 @@ class TaskListScreen extends ConsumerWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
-            child: ref
-                .watch(tasksProvider)
-                .when(
-                  data: (tasks) => tasks.isEmpty
-                      ? const _EmptyTasks()
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-                          itemCount: tasks.length,
-                          separatorBuilder: (context, index) =>
-                              const Divider(height: 1),
-                          itemBuilder: (context, index) =>
-                              _TaskRow(task: tasks[index]),
+            child:
+                (group == null
+                        ? ref.watch(tasksProvider)
+                        : ref.watch(
+                            organizedTasksProvider((group!.kind, group!.id)),
+                          ))
+                    .when(
+                      data: (tasks) => tasks.isEmpty
+                          ? const _EmptyTasks()
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                8,
+                                16,
+                                100,
+                              ),
+                              itemCount: tasks.length,
+                              separatorBuilder: (context, index) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) =>
+                                  _TaskRow(task: tasks[index]),
+                            ),
+                      loading: () =>
+                          const Center(child: CircularProgressIndicator()),
+                      error: (error, stackTrace) => Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('Could not load tasks.'),
+                            const SizedBox(height: 12),
+                            OutlinedButton(
+                              onPressed: () => ref.invalidate(tasksProvider),
+                              child: const Text('Try again'),
+                            ),
+                          ],
                         ),
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (error, stackTrace) => Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('Could not load tasks.'),
-                        const SizedBox(height: 12),
-                        OutlinedButton(
-                          onPressed: () => ref.invalidate(tasksProvider),
-                          child: const Text('Try again'),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
           ),
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push('/tasks/new'),
+        onPressed: () => context.push('/tasks/new', extra: group),
         icon: const Icon(Icons.add),
         label: const Text('New task'),
       ),
@@ -157,6 +170,7 @@ class _TaskRow extends ConsumerWidget {
                   ? 'Completed'
                   : '${task.priority.label} priority',
             ),
+            TaskOrganizationBadges(task: task),
           ],
         ),
       ),

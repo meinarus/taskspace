@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../view_models/task_providers.dart';
+import '../../organization/views/task_organization_summary.dart';
 import 'task_format.dart';
 
 class TaskDetailScreen extends ConsumerWidget {
@@ -92,6 +93,8 @@ class TaskDetailScreen extends ConsumerWidget {
                     Text('Priority', style: theme.textTheme.labelLarge),
                     const SizedBox(height: 4),
                     Text(task.priority.label),
+                    const SizedBox(height: 24),
+                    TaskOrganizationSummary(task: task),
                     const SizedBox(height: 24),
                     FilledButton.tonalIcon(
                       onPressed: busy

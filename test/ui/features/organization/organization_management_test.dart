@@ -45,8 +45,9 @@ void main() {
     (tester) async {
       await launch(tester);
       for (final kind in OrganizationKind.values) {
-        if (kind != OrganizationKind.subject)
+        if (kind != OrganizationKind.subject) {
           await tapText(tester, kind.heading);
+        }
         await tapText(tester, 'New ${kind.singular}');
         await tester.enterText(
           find.byType(TextFormField),

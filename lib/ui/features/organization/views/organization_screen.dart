@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/task_organization.dart';
@@ -119,6 +120,9 @@ class _GroupList extends ConsumerWidget {
                             item.name,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => context.push(
+                            '/organization/${kind.name}/${item.id}',
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
