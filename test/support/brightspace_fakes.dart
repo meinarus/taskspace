@@ -28,6 +28,7 @@ class MemoryBrightspaceStorage implements BrightspaceStorage {
 }
 
 class FakeBrightspaceApi extends BrightspaceApi {
+  bool semesterDetailsUnavailable = false;
   BrightspaceException? failure;
   String userId = '42';
   List<BrightspaceCourse> courses = [
@@ -54,6 +55,7 @@ class FakeBrightspaceApi extends BrightspaceApi {
       lpVersion: '1.49',
       leVersion: '1.82',
       courses: courses,
+      semesterDetailsUnavailable: semesterDetailsUnavailable,
     );
   }
 }

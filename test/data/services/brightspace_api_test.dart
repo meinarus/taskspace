@@ -44,6 +44,133 @@ Matcher failure(BrightspaceFailure kind) =>
     isA<BrightspaceException>().having((error) => error.kind, 'kind', kind);
 
 void main() {
+  test(
+    'Loads pins and multiple semesters in batches of no more than 25 courses',
+    () async {
+      final batches = <List<String>>[];
+      final api = BrightspaceApi(
+        client: Dio()
+          ..httpClientAdapter = FixtureAdapter((request) {
+            if (request.path.endsWith('/versions/')) {
+              return json([
+                {'ProductCode': 'lp', 'LatestVersion': '1.100'},
+                {'ProductCode': 'le', 'LatestVersion': '1.100'},
+              ]);
+            }
+            if (request.path.endsWith('/whoami')) {
+              return json({'Identifier': 42});
+            }
+            if (request.path.endsWith('/myenrollments/')) {
+              return json({
+                'Items': [
+                  for (var id = 1; id <= 51; id++)
+                    {
+                      ...enrollment(id, 'Course $id'),
+                      if (id == 51) 'PinDate': '2026-11-20T08:00:00Z',
+                    },
+                ],
+                'PagingInfo': {'HasMoreItems': false},
+              });
+            }
+            expect(request.uri.path, '/d2l/api/lp/1.100/courses/parents');
+            final ids = (request.queryParameters['orgUnitIdsCSV'] as String)
+                .split(',');
+            batches.add(ids);
+            return json([
+              for (final id in ids)
+                {
+                  'CourseOfferingId': int.parse(id),
+                  'Semesters': [
+                    {'Identifier': '7', 'Name': 'SY: 2627-1st Semester'},
+                    {'Identifier': '8', 'Name': 'SY: 2627-2nd Semester'},
+                  ],
+                },
+            ]);
+          }),
+      );
+      addTearDown(api.close);
+      final result = await api.load('https://school.example', testCredentials);
+      expect(batches.map((batch) => batch.length), [25, 25, 1]);
+      expect(batches.expand((batch) => batch).toSet(), hasLength(51));
+      expect(result.courses.first.id, '51');
+      expect(result.courses.first.isPinned, isTrue);
+      expect(result.courses.where((course) => course.isPinned), hasLength(1));
+      expect(
+        result.courses.every((course) => course.semesters.length == 2),
+        isTrue,
+      );
+      expect(result.semesterDetailsUnavailable, isFalse);
+    },
+  );
+
+  for (final status in [403, 404, 429, 503]) {
+    test('Semester HTTP $status keeps course selection available', () async {
+      final api = BrightspaceApi(
+        client: Dio()
+          ..httpClientAdapter = FixtureAdapter((request) {
+            if (request.path.endsWith('/versions/')) {
+              return json([
+                {'ProductCode': 'lp', 'LatestVersion': '1.55'},
+                {'ProductCode': 'le', 'LatestVersion': '1.82'},
+              ]);
+            }
+            if (request.path.endsWith('/whoami')) {
+              return json({'Identifier': 42});
+            }
+            if (request.path.endsWith('/myenrollments/')) {
+              return json({
+                'Items': [
+                  {
+                    ...enrollment(101, 'Course'),
+                    'PinDate': '2026-11-20T08:00:00Z',
+                  },
+                ],
+                'PagingInfo': {'HasMoreItems': false},
+              });
+            }
+            return ResponseBody.fromString('{}', status);
+          }),
+      );
+      addTearDown(api.close);
+      final result = await api.load('https://school.example', testCredentials);
+      expect(result.courses.single.isPinned, isTrue);
+      expect(result.courses.single.semesters, isEmpty);
+      expect(result.semesterDetailsUnavailable, isTrue);
+    });
+  }
+
+  test(
+    'Session expiry during semester lookup still requires reconnect',
+    () async {
+      final api = BrightspaceApi(
+        client: Dio()
+          ..httpClientAdapter = FixtureAdapter((request) {
+            if (request.path.endsWith('/versions/')) {
+              return json([
+                {'ProductCode': 'lp', 'LatestVersion': '1.55'},
+                {'ProductCode': 'le', 'LatestVersion': '1.82'},
+              ]);
+            }
+            if (request.path.endsWith('/whoami')) {
+              return json({'Identifier': 42});
+            }
+            if (request.path.endsWith('/myenrollments/')) {
+              return json({
+                'Items': [enrollment(101, 'Course')],
+                'PagingInfo': {'HasMoreItems': false},
+              });
+            }
+            return ResponseBody.fromString('{}', 401);
+          }),
+      );
+      addTearDown(api.close);
+      await expectLater(
+        api.load('https://school.example', testCredentials),
+        throwsA(failure(BrightspaceFailure.expired)),
+      );
+    },
+  );
+
   test('Discovers separate product versions and paginates accessible, unpinned courses', () async {
     final adapter = FixtureAdapter((request) {
       expect(request.method, 'GET');
@@ -63,6 +190,15 @@ void main() {
           'FirstName': 'Test',
           'LastName': 'Student',
         });
+      }
+      if (request.path.endsWith('/courses/parentorgunits')) {
+        return json([
+          {
+            'CourseOfferingId': 101,
+            'Semester': {'Identifier': '7', 'Name': 'SY: 2627-1st Semester'},
+          },
+          {'CourseOfferingId': 102, 'Semester': null},
+        ]);
       }
       expect(request.uri.path, '/d2l/api/lp/1.49/enrollments/myenrollments/');
       expect(request.queryParameters['orgUnitTypeId'], '3');
@@ -91,7 +227,10 @@ void main() {
     expect(result.displayName, 'Test Student');
     expect(result.leVersion, '1.100');
     expect(result.courses.map((course) => course.id), ['102', '101']);
-    expect(adapter.requests, hasLength(4));
+    expect(result.courses.first.semesters, isEmpty);
+    expect(result.courses.last.semesters.single.name, 'SY: 2627-1st Semester');
+    expect(result.semesterDetailsUnavailable, isFalse);
+    expect(adapter.requests, hasLength(5));
   });
 
   for (final (status, contentType, body, kind) in [

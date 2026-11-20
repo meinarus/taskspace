@@ -76,6 +76,94 @@ void main() {
     await repository.connect('https://school.example', testCredentials);
   }
 
+  testWidgets(
+    'All, Pinned, and semester tabs share selections and search within the current tab',
+    (tester) async {
+      const firstTerm = BrightspaceSemester(
+        id: '7',
+        name: 'SY: 2627-1st Semester',
+      );
+      const secondTerm = BrightspaceSemester(
+        id: '8',
+        name: 'SY: 2526-2nd Semester',
+      );
+      api.courses = [
+        BrightspaceCourse(
+          id: '101',
+          name: 'Software Engineering 2',
+          code: 'SE2',
+          pinnedAt: DateTime.utc(2026, 11, 20),
+          semesters: const [firstTerm],
+        ),
+        const BrightspaceCourse(
+          id: '102',
+          name: 'Algorithms',
+          code: 'CS2',
+          semesters: [secondTerm],
+        ),
+        const BrightspaceCourse(id: '103', name: 'Orientation'),
+        const BrightspaceCourse(
+          id: '104',
+          name: 'Project',
+          semesters: [firstTerm, secondTerm],
+        ),
+      ];
+      await connect();
+      await launch(tester);
+      await tap(tester, find.text('Manage courses'));
+      expect(find.byKey(const ValueKey('course-tab-all')), findsOneWidget);
+      expect(find.byKey(const ValueKey('course-tab-pinned')), findsOneWidget);
+      await tap(tester, find.byKey(const ValueKey('course-tab-pinned')));
+      expect(find.text('Algorithms'), findsNothing);
+      expect(find.text('Orientation'), findsNothing);
+      await tap(tester, find.byKey(const ValueKey('course-101')));
+      await tap(tester, find.byKey(const ValueKey('course-tab-semester-8')));
+      expect(find.text('Software Engineering 2'), findsNothing);
+      await tap(tester, find.byKey(const ValueKey('course-102')));
+      await tester.enterText(find.byKey(const Key('course-search')), 'SE2');
+      await tester.pumpAndSettle();
+      expect(find.text('No courses match your search.'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('course-search')), '');
+      await tap(tester, find.byKey(const ValueKey('course-tab-semester-7')));
+      expect(
+        tester
+            .widget<CheckboxListTile>(find.byKey(const ValueKey('course-101')))
+            .value,
+        isTrue,
+      );
+      expect(find.text('Project'), findsOneWidget);
+      await tap(tester, find.byKey(const ValueKey('course-tab-all')));
+      await tap(tester, find.byKey(const ValueKey('course-103')));
+      await tap(tester, find.text('Save courses'));
+      expect((await repository.readAccount())!.selectedCourseIds, {
+        '101',
+        '102',
+        '103',
+      });
+    },
+  );
+
+  testWidgets(
+    'Hides Pinned without pinned courses and shows All when semester data is unavailable',
+    (tester) async {
+      api.semesterDetailsUnavailable = true;
+      await connect();
+      await launch(tester);
+      await tap(tester, find.text('Manage courses'));
+      expect(find.byKey(const ValueKey('course-tab-all')), findsOneWidget);
+      expect(find.byKey(const ValueKey('course-tab-pinned')), findsNothing);
+      expect(
+        find.text(
+          'Some semester details could not be loaded. All accessible courses are still listed in All.',
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, find.byKey(const ValueKey('course-102')));
+      await tap(tester, find.text('Save courses'));
+      expect((await repository.readAccount())!.selectedCourseIds, {'102'});
+    },
+  );
+
   testWidgets('Validates the school address before opening sign-in', (
     tester,
   ) async {
@@ -214,11 +302,26 @@ void main() {
         const BrightspaceCourse(
           id: '101',
           name: 'Software Engineering 2 with a long course name and section information',
+          semesters: [
+            BrightspaceSemester(
+              id: '7',
+              name: 'School Year 2627-1st Semester with a long school label',
+            ),
+            BrightspaceSemester(
+              id: '8',
+              name: 'School Year 2526-2nd Semester with a long school label',
+            ),
+          ],
         ),
       ];
       await connect();
       await launch(tester, largeText: true);
       await tap(tester, find.text('Manage courses'));
+      await tap(tester, find.byKey(const ValueKey('course-tab-semester-8')));
+      expect(
+        DefaultTabController.of(tester.element(find.byType(TabBar))).index,
+        2,
+      );
       await tap(tester, find.byKey(const ValueKey('course-101')));
       await tap(tester, find.text('Save courses'));
       expect((await repository.readAccount())!.selectedCourseIds, {'101'});

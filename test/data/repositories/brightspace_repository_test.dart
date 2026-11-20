@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
@@ -17,6 +19,66 @@ void main() {
 
   Future<void> connect() =>
       repository.connect('https://school.example/d2l/home', testCredentials);
+
+  test(
+    'Keeps pin and semester metadata across restart and session expiry',
+    () async {
+      api.courses = [
+        BrightspaceCourse(
+          id: '101',
+          name: 'Course',
+          pinnedAt: DateTime.utc(2026, 11, 20),
+          semesters: const [
+            BrightspaceSemester(id: '7', name: 'SY: 2627-1st Semester'),
+          ],
+        ),
+      ];
+      api.semesterDetailsUnavailable = true;
+      await connect();
+      final restarted = BrightspaceRepository(api: api, storage: storage);
+      final account = (await restarted.readAccount())!;
+      expect(account.courses.single.isPinned, isTrue);
+      expect(
+        account.courses.single.semesters.single.name,
+        'SY: 2627-1st Semester',
+      );
+      expect(account.semesterDetailsUnavailable, isTrue);
+      api.failure = const BrightspaceException(BrightspaceFailure.expired);
+      await expectLater(
+        restarted.refreshCourses(),
+        throwsA(isA<BrightspaceException>()),
+      );
+      expect(
+        (await restarted.readAccount())!.courses.single.semesters.single.id,
+        '7',
+      );
+    },
+  );
+
+  test(
+    'Reads connections saved before pin and semester metadata was added',
+    () async {
+      await connect();
+      final old = jsonDecode(storage.value!) as Map<String, dynamic>;
+      old.remove('semesterDetailsUnavailable');
+      for (final course in old['courses'] as List<dynamic>) {
+        final data = course as Map<String, dynamic>;
+        data.remove('pinnedAt');
+        data.remove('semesters');
+      }
+      storage.value = jsonEncode(old);
+      final account = (await repository.readAccount())!;
+      expect(account.courses, hasLength(2));
+      expect(
+        account.courses.every(
+          (course) => !course.isPinned && course.semesters.isEmpty,
+        ),
+        isTrue,
+      );
+      expect(account.semesterDetailsUnavailable, isFalse);
+      expect(account.needsReconnect, isFalse);
+    },
+  );
 
   test('Persists course choices across repository restarts, including no selection', () async {
     await connect();
