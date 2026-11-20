@@ -77,6 +77,118 @@ void main() {
   }
 
   testWidgets(
+    'Bulk selection follows the current semester, pinned tab, and search without clearing other courses',
+    (tester) async {
+      const firstTerm = BrightspaceSemester(id: '7', name: 'Current semester');
+      const secondTerm = BrightspaceSemester(
+        id: '8',
+        name: 'Previous semester',
+      );
+      api.courses = [
+        BrightspaceCourse(
+          id: '101',
+          name: 'Software Engineering',
+          pinnedAt: DateTime.utc(2026),
+          semesters: const [firstTerm],
+        ),
+        const BrightspaceCourse(
+          id: '102',
+          name: 'Algorithms',
+          semesters: [firstTerm],
+        ),
+        const BrightspaceCourse(
+          id: '103',
+          name: 'Orientation',
+          semesters: [secondTerm],
+        ),
+        BrightspaceCourse(
+          id: '104',
+          name: 'Project',
+          pinnedAt: DateTime.utc(2026),
+          semesters: const [secondTerm],
+        ),
+      ];
+      await connect();
+      await repository.saveSelection({'103'});
+      await launch(tester);
+      await tap(tester, find.text('Manage courses'));
+      await tap(tester, find.byKey(const ValueKey('course-tab-semester-7')));
+      await tap(tester, find.text('Select all'));
+      expect(find.text('3 selected'), findsOneWidget);
+      await tap(tester, find.text('Select all'));
+      expect(find.text('1 selected'), findsOneWidget);
+      await tap(tester, find.text('Select all'));
+      await tap(tester, find.byKey(const ValueKey('course-tab-pinned')));
+      await tap(tester, find.text('Select all'));
+      expect(find.text('4 selected'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('course-search')), 'Project');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Select all'));
+      expect(find.text('3 selected'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('course-search')),
+        'no matching course',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.byKey(const Key('select-all-courses')),
+            )
+            .onChanged,
+        isNull,
+      );
+      // Editing the selection does not save until Save courses is pressed.
+      expect((await repository.readAccount())!.selectedCourseIds, {'103'});
+      await tap(tester, find.text('Save courses'));
+      expect((await repository.readAccount())!.selectedCourseIds, {
+        '101',
+        '102',
+        '103',
+      });
+    },
+  );
+
+  testWidgets('All tab can select every course and clear the saved selection', (
+    tester,
+  ) async {
+    await connect();
+    await repository.saveSelection({'101'});
+    await launch(tester);
+    await tap(tester, find.text('Manage courses'));
+    expect(
+      tester
+          .widget<CheckboxListTile>(find.byKey(const Key('select-all-courses')))
+          .value,
+      isNull,
+    );
+
+    await tap(tester, find.text('Select all'));
+    expect(find.text('2 selected'), findsOneWidget);
+    expect(
+      tester
+          .widget<CheckboxListTile>(find.byKey(const Key('select-all-courses')))
+          .value,
+      isTrue,
+    );
+
+    await tap(tester, find.text('Save courses'));
+    expect((await repository.readAccount())!.selectedCourseIds, {'101', '102'});
+    await tap(tester, find.text('Manage courses'));
+    await tap(tester, find.text('Select all'));
+    expect(find.text('0 selected'), findsOneWidget);
+    expect(
+      tester
+          .widget<CheckboxListTile>(find.byKey(const Key('select-all-courses')))
+          .value,
+      isFalse,
+    );
+
+    await tap(tester, find.text('Save courses'));
+    expect((await repository.readAccount())!.selectedCourseIds, isEmpty);
+  });
+
+  testWidgets(
     'All, Pinned, and semester tabs share selections and search within the current tab',
     (tester) async {
       const firstTerm = BrightspaceSemester(

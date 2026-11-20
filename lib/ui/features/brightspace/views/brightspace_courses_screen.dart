@@ -129,6 +129,10 @@ class _BrightspaceCoursesScreenState
               '${course.name} ${course.code}'.toLowerCase().contains(_query),
         )
         .toList();
+    final shownIds = courses.map((course) => course.id).toSet();
+    final allShownSelected =
+        shownIds.isNotEmpty && _selected!.containsAll(shownIds);
+    final anyShownSelected = shownIds.any(_selected!.contains);
     final error = ref.watch(brightspaceActionsProvider).error;
     final unavailableCount = account.selectedCourseIds
         .where((id) => !account.courses.any((course) => course.id == id))
@@ -209,6 +213,34 @@ class _BrightspaceCoursesScreenState
                   ),
               ],
             ),
+          ),
+          SliverToBoxAdapter(
+            child: CheckboxListTile(
+              key: const Key('select-all-courses'),
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('Select all'),
+              subtitle: Text(
+                '${courses.length} ${courses.length == 1 ? 'course' : 'courses'} shown',
+              ),
+              tristate: true,
+              value: allShownSelected
+                  ? true
+                  : anyShownSelected
+                  ? null
+                  : false,
+              onChanged: busy || shownIds.isEmpty
+                  ? null
+                  : (_) => setState(() {
+                      if (allShownSelected) {
+                        _selected!.removeAll(shownIds);
+                      } else {
+                        _selected!.addAll(shownIds);
+                      }
+                    }),
+            ),
+          ),
+          const SliverToBoxAdapter(
+            child: Divider(height: 1, indent: 16, endIndent: 16),
           ),
           if (courses.isEmpty)
             SliverToBoxAdapter(

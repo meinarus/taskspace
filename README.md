@@ -68,6 +68,8 @@ Enter your school’s HTTPS Brightspace address and sign in on the page that ope
 
 Use **All**, **Pinned**, or a semester tab to browse your courses. Pinned appears when you have courses pinned in Brightspace. Semester tabs use the school’s semester names when available. Searching filters the current tab, and selections stay checked as you move between tabs.
 
+The **Select all** checkbox applies to courses matching the current tab and search. A dash means some are selected; a check means all are selected. Tap the checked box to clear that group. Courses outside those results keep their selection. Tap **Save courses** to keep your changes.
+
 Taskspace saves the session securely on the device. It does not store your school password. If Brightspace expires the session, use **Reconnect Brightspace** to sign in again. Your course choices stay saved, and you can still manage the saved selection offline.
 
 Disconnecting removes the saved connection and course choices from Taskspace. It keeps your tasks and does not sign you out on other devices. Android automatic backup and device transfer are disabled to keep the saved session on this device.
