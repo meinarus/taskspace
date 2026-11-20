@@ -66,6 +66,8 @@ This setting applies to all Flutter projects on your machine.
 
 Enter your school’s HTTPS Brightspace address and sign in on the page that opens. Tap **Continue**, choose your courses, and save the selection. **Refresh courses** loads your latest accessible enrollments.
 
+Use **All**, **Pinned**, or a semester tab to browse your courses. Pinned appears when you have courses pinned in Brightspace. Semester tabs use the school’s semester names when available. Searching filters the current tab, and selections stay checked as you move between tabs.
+
 Taskspace saves the session securely on the device. It does not store your school password. If Brightspace expires the session, use **Reconnect Brightspace** to sign in again. Your course choices stay saved, and you can still manage the saved selection offline.
 
 Disconnecting removes the saved connection and course choices from Taskspace. It keeps your tasks and does not sign you out on other devices. Android automatic backup and device transfer are disabled to keep the saved session on this device.
