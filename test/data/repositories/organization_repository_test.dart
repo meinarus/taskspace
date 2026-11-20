@@ -4,6 +4,7 @@ import 'package:taskspace/data/database/app_database.dart';
 import 'package:taskspace/data/repositories/drift_organization_repository.dart';
 import 'package:taskspace/data/repositories/drift_task_repository.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/domain/models/planner_task.dart';
 
 void main() {
   late AppDatabase database;
@@ -14,6 +15,108 @@ void main() {
     repository = DriftOrganizationRepository(database);
   });
   tearDown(() => database.close());
+
+  test(
+    'Assigns optional groups and multiple labels without duplicating tasks',
+    () async {
+      final subject = await repository.create(OrganizationKind.subject, 'Math');
+      final folder = await repository.create(
+        OrganizationKind.folder,
+        'Semester 1',
+      );
+      final firstLabel = await repository.create(
+        OrganizationKind.label,
+        'Project',
+      );
+      final secondLabel = await repository.create(
+        OrganizationKind.label,
+        'Review',
+      );
+      final tasks = DriftTaskRepository(database);
+      final id = await tasks.createTask(
+        TaskDraft(
+          title: 'Read chapter 1',
+          subjectId: subject,
+          folderId: folder,
+          labelIds: [firstLabel, secondLabel, firstLabel],
+        ),
+      );
+      final task = (await tasks.getTask(id))!;
+      expect(task.subjectId, subject);
+      expect(task.folderId, folder);
+      expect(task.labelIds, unorderedEquals([firstLabel, secondLabel]));
+      expect(await tasks.watchTasks().first, hasLength(1));
+      await tasks.setCompleted(id, true);
+      await tasks.updateTask(
+        id,
+        TaskDraft(title: task.title, labelIds: [secondLabel]),
+      );
+      final changed = (await tasks.getTask(id))!;
+      expect(changed.subjectId, isNull);
+      expect(changed.folderId, isNull);
+      expect(changed.labelIds, [secondLabel]);
+      expect(changed.isCompleted, isTrue);
+    },
+  );
+
+  test(
+    'Deleting groups keeps tasks and removes only their assignments',
+    () async {
+      final subject = await repository.create(OrganizationKind.subject, 'Math');
+      final folder = await repository.create(
+        OrganizationKind.folder,
+        'Projects',
+      );
+      final label = await repository.create(
+        OrganizationKind.label,
+        'Group work',
+      );
+      final tasks = DriftTaskRepository(database);
+      final id = await tasks.createTask(
+        TaskDraft(
+          title: 'Finish report',
+          subjectId: subject,
+          folderId: folder,
+          labelIds: [label],
+        ),
+      );
+      await tasks.setCompleted(id, true);
+      await repository.rename(OrganizationKind.subject, subject, 'Mathematics');
+      expect((await tasks.getTask(id))!.subjectId, subject);
+      await repository.delete(OrganizationKind.subject, subject);
+      await repository.delete(OrganizationKind.folder, folder);
+      await repository.delete(OrganizationKind.label, label);
+      final task = (await tasks.getTask(id))!;
+      expect(task.title, 'Finish report');
+      expect(task.isCompleted, isTrue);
+      expect(task.subjectId, isNull);
+      expect(task.folderId, isNull);
+      expect(task.labelIds, isEmpty);
+      expect(await tasks.watchTasks().first, hasLength(1));
+    },
+  );
+
+  test('Invalid assignments roll back the entire task save', () async {
+    final label = await repository.create(OrganizationKind.label, 'Valid');
+    final tasks = DriftTaskRepository(database);
+    final id = await tasks.createTask(
+      TaskDraft(title: 'Original', labelIds: [label]),
+    );
+    await expectLater(
+      tasks.updateTask(id, const TaskDraft(title: 'Changed', labelIds: [-1])),
+      throwsException,
+    );
+    final task = (await tasks.getTask(id))!;
+    expect(task.title, 'Original');
+    expect(task.labelIds, [label]);
+    await expectLater(
+      tasks.createTask(const TaskDraft(title: 'Invalid', subjectId: -1)),
+      throwsException,
+    );
+    expect(await tasks.watchTasks().first, hasLength(1));
+    await tasks.deleteTask(id);
+    expect(await database.select(database.taskLabels).get(), isEmpty);
+  });
 
   test(
     'Creates, renames, and deletes each kind of group independently',
