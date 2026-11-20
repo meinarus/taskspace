@@ -8,6 +8,10 @@ import '../data/repositories/drift_task_repository.dart';
 import '../data/repositories/task_repository.dart';
 import '../data/repositories/drift_organization_repository.dart';
 import '../data/repositories/organization_repository.dart';
+import '../data/repositories/brightspace_repository.dart';
+import '../data/services/brightspace_api.dart';
+import '../data/services/brightspace_browser_session.dart';
+import '../data/services/brightspace_storage.dart';
 
 final databaseProvider = Provider<AppDatabase>((ref) {
   final database = AppDatabase(openDatabase());
@@ -22,3 +26,13 @@ final taskRepositoryProvider = Provider<TaskRepository>((ref) {
 final organizationRepositoryProvider = Provider<OrganizationRepository>((ref) {
   return DriftOrganizationRepository(ref.watch(databaseProvider));
 });
+
+final brightspaceRepositoryProvider = Provider<BrightspaceRepository>((ref) {
+  final api = BrightspaceApi();
+  ref.onDispose(api.close);
+  return BrightspaceRepository(api: api, storage: SecureBrightspaceStorage());
+});
+
+final brightspaceBrowserSessionProvider = Provider<BrightspaceBrowserSession>(
+  (ref) => AndroidBrightspaceBrowserSession(),
+);

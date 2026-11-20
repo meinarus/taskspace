@@ -1,0 +1,239 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../domain/models/brightspace_account.dart';
+import '../view_models/brightspace_providers.dart';
+
+class BrightspaceScreen extends ConsumerStatefulWidget {
+  const BrightspaceScreen({super.key});
+
+  @override
+  ConsumerState<BrightspaceScreen> createState() => _BrightspaceScreenState();
+}
+
+class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
+  final _address = TextEditingController();
+  final _form = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _login(String origin) async {
+    ref.read(brightspaceActionsProvider.notifier).clearError();
+    final connected = await context.push<bool>(
+      '/brightspace/login',
+      extra: origin,
+    );
+    if (connected == true && mounted) {
+      context.push('/brightspace/courses');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final account = ref.watch(brightspaceAccountProvider);
+    final actions = ref.watch(brightspaceActionsProvider);
+    final busy = actions.isLoading;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Brightspace')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: const EdgeInsets.all(24),
+              children: [
+                account.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (error, stack) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Could not load the saved Brightspace connection.',
+                      ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => ref.invalidate(brightspaceAccountProvider),
+                        child: const Text('Try again'),
+                      ),
+                      TextButton(
+                        onPressed: busy ? null : _disconnect,
+                        child: const Text('Remove saved connection'),
+                      ),
+                    ],
+                  ),
+                  data: (value) => value == null
+                      ? _connectForm(busy)
+                      : _connection(value, busy),
+                ),
+                if (actions.hasError) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    actions.error.toString(),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    semanticsLabel: actions.error.toString(),
+                  ),
+                ],
+                if (busy) ...[
+                  const SizedBox(height: 16),
+                  const LinearProgressIndicator(),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _connectForm(bool busy) => Form(
+    key: _form,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Connect your courses',
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Enter your school’s Brightspace address, then sign in on its login page.',
+        ),
+        const SizedBox(height: 24),
+        TextFormField(
+          key: const Key('brightspace-address'),
+          controller: _address,
+          enabled: !busy,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: 'Brightspace address',
+            hintText: 'https://school.brightspace.com',
+            border: OutlineInputBorder(),
+          ),
+          validator: (value) {
+            try {
+              brightspaceOrigin(value ?? '');
+              return null;
+            } on FormatException catch (error) {
+              return error.message;
+            }
+          },
+        ),
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: busy
+              ? null
+              : () {
+                  if (_form.currentState!.validate()) {
+                    _login(brightspaceOrigin(_address.text).origin);
+                  }
+                },
+          icon: const Icon(Icons.login),
+          label: const Text('Connect Brightspace'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _connection(BrightspaceAccount account, bool busy) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(
+        account.needsReconnect ? Icons.sync_problem : Icons.school_outlined,
+        size: 40,
+        color: Theme.of(context).colorScheme.primary,
+      ),
+      const SizedBox(height: 16),
+      Text(
+        account.displayName,
+        style: Theme.of(context).textTheme.headlineSmall,
+      ),
+      const SizedBox(height: 8),
+      Text(Uri.parse(account.origin).host),
+      const SizedBox(height: 24),
+      Text(
+        '${account.selectedCourseIds.length} ${account.selectedCourseIds.length == 1 ? 'course' : 'courses'} selected',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      const SizedBox(height: 8),
+      const Text('Choose the courses you want to import coursework from.'),
+      const SizedBox(height: 16),
+      if (account.needsReconnect) ...[
+        const Text(
+          'Your Brightspace session expired. Reconnect to update your courses. Your saved selection is still here.',
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: busy ? null : () => _login(account.origin),
+          icon: const Icon(Icons.login),
+          label: const Text('Reconnect Brightspace'),
+        ),
+        const SizedBox(height: 12),
+      ],
+      Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          OutlinedButton(
+            onPressed: busy
+                ? null
+                : () {
+                    ref.read(brightspaceActionsProvider.notifier).clearError();
+                    context.push('/brightspace/courses');
+                  },
+            child: const Text('Manage courses'),
+          ),
+          if (!account.needsReconnect)
+            OutlinedButton.icon(
+              onPressed: busy
+                  ? null
+                  : () =>
+                        ref.read(brightspaceActionsProvider.notifier).refresh(),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Refresh courses'),
+            ),
+        ],
+      ),
+      const SizedBox(height: 24),
+      TextButton(
+        onPressed: busy ? null : _disconnect,
+        child: const Text('Disconnect Brightspace'),
+      ),
+    ],
+  );
+
+  Future<void> _disconnect() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Disconnect Brightspace?'),
+        content: const Text(
+          'This removes the saved connection and course selection from Taskspace. Your tasks stay saved. It does not sign you out on other devices.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Disconnect'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await ref.read(brightspaceActionsProvider.notifier).disconnect();
+    }
+  }
+}
