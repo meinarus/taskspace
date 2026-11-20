@@ -6,6 +6,8 @@ import 'package:path/path.dart' as p;
 import 'package:taskspace/data/database/app_database.dart';
 import 'package:taskspace/data/repositories/drift_task_repository.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
+import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/data/repositories/drift_organization_repository.dart';
 
 void main() {
   test('Completion can be reversed and editing preserves its status', () async {
@@ -129,13 +131,26 @@ void main() {
     var database = AppDatabase(NativeDatabase(file));
     final dueAt = DateTime(2026, 11, 20, 14, 30);
     late int id;
+    late int subject;
+    late int folder;
+    late int label;
     try {
+      final organization = DriftOrganizationRepository(database);
+      subject = await organization.create(
+        OrganizationKind.subject,
+        'Software Engineering',
+      );
+      folder = await organization.create(OrganizationKind.folder, 'Proposals');
+      label = await organization.create(OrganizationKind.label, 'Group work');
       id = await DriftTaskRepository(database).createTask(
         TaskDraft(
           title: 'Submit proposal',
           notes: 'Include the diagrams.',
           dueAt: dueAt,
           priority: TaskPriority.high,
+          subjectId: subject,
+          folderId: folder,
+          labelIds: [label],
         ),
       );
       await DriftTaskRepository(database).setCompleted(id, true);
@@ -152,5 +167,15 @@ void main() {
     expect(restored.priority, TaskPriority.high);
     expect(restored.isCompleted, isTrue);
     expect(restored.completedAt, isNotNull);
+    expect(restored.subjectId, subject);
+    expect(restored.folderId, folder);
+    expect(restored.labelIds, [label]);
+    final catalog = await DriftOrganizationRepository(database).getCatalog();
+    expect(
+      catalog.nameOf(OrganizationKind.subject, subject),
+      'Software Engineering',
+    );
+    expect(catalog.nameOf(OrganizationKind.folder, folder), 'Proposals');
+    expect(catalog.nameOf(OrganizationKind.label, label), 'Group work');
   });
 }

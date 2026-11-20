@@ -3,13 +3,17 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/planner_task.dart';
+import '../../../../domain/models/task_organization.dart';
+import '../../organization/view_models/organization_providers.dart';
+import '../../organization/views/task_organization_fields.dart';
 import '../view_models/task_providers.dart';
 import 'task_format.dart';
 
 class TaskFormScreen extends ConsumerStatefulWidget {
-  const TaskFormScreen({this.task, super.key});
+  const TaskFormScreen({this.task, this.initialGroup, super.key});
 
   final PlannerTask? task;
+  final OrganizationItem? initialGroup;
 
   @override
   ConsumerState<TaskFormScreen> createState() => _TaskFormScreenState();
@@ -22,6 +26,9 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
   TaskPriority _priority = TaskPriority.medium;
   DateTime? _dueAt;
   bool _saveAttempted = false;
+  int? _subjectId;
+  int? _folderId;
+  late Set<int> _labelIds;
 
   @override
   void initState() {
@@ -30,6 +37,20 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     _notes = TextEditingController(text: widget.task?.notes ?? '');
     _priority = widget.task?.priority ?? TaskPriority.medium;
     _dueAt = widget.task?.dueAt;
+    _subjectId = widget.task?.subjectId;
+    _folderId = widget.task?.folderId;
+    _labelIds = {...?widget.task?.labelIds};
+    final group = widget.initialGroup;
+    if (widget.task == null && group != null) {
+      switch (group.kind) {
+        case OrganizationKind.subject:
+          _subjectId = group.id;
+        case OrganizationKind.folder:
+          _folderId = group.id;
+        case OrganizationKind.label:
+          _labelIds.add(group.id);
+      }
+    }
   }
 
   @override
@@ -82,12 +103,23 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
   Future<void> _save() async {
     if (ref.read(taskActionsProvider).isLoading) return;
     if (!_formKey.currentState!.validate()) return;
+    final catalog = ref.read(organizationCatalogProvider).asData?.value;
+    if (catalog == null) return;
     _saveAttempted = true;
     final draft = TaskDraft(
       title: _title.text,
       notes: _notes.text,
       dueAt: _dueAt,
       priority: _priority,
+      subjectId: catalog.nameOf(OrganizationKind.subject, _subjectId) == null
+          ? null
+          : _subjectId,
+      folderId: catalog.nameOf(OrganizationKind.folder, _folderId) == null
+          ? null
+          : _folderId,
+      labelIds: _labelIds
+          .where((id) => catalog.nameOf(OrganizationKind.label, id) != null)
+          .toList(),
     );
     final actions = ref.read(taskActionsProvider.notifier);
     int? id;
@@ -104,6 +136,8 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
   Widget build(BuildContext context) {
     final saveState = ref.watch(taskActionsProvider);
     final saving = saveState.isLoading;
+    final organizationReady =
+        ref.watch(organizationCatalogProvider).asData != null;
 
     return PopScope(
       canPop: !saving,
@@ -122,6 +156,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                   padding: const EdgeInsets.all(24),
                   children: [
                     TextFormField(
+                      key: const ValueKey('task-title'),
                       controller: _title,
                       enabled: !saving,
                       decoration: const InputDecoration(
@@ -188,7 +223,26 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                       ],
                     ),
                     const SizedBox(height: 24),
+                    TaskOrganizationFields(
+                      subjectId: _subjectId,
+                      folderId: _folderId,
+                      labelIds: _labelIds,
+                      enabled: !saving,
+                      onSubjectChanged: (value) =>
+                          setState(() => _subjectId = value),
+                      onFolderChanged: (value) =>
+                          setState(() => _folderId = value),
+                      onLabelChanged: (id, selected) => setState(() {
+                        if (selected) {
+                          _labelIds.add(id);
+                        } else {
+                          _labelIds.remove(id);
+                        }
+                      }),
+                    ),
+                    const SizedBox(height: 24),
                     TextFormField(
+                      key: const ValueKey('task-notes'),
                       controller: _notes,
                       enabled: !saving,
                       minLines: 4,
@@ -211,7 +265,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                       const SizedBox(height: 16),
                     ],
                     FilledButton.icon(
-                      onPressed: saving ? null : _save,
+                      onPressed: saving || !organizationReady ? null : _save,
                       icon: saving
                           ? const SizedBox.square(
                               dimension: 18,

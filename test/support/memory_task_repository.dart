@@ -52,6 +52,9 @@ class MemoryTaskRepository implements TaskRepository {
         notes: previous.notes,
         dueAt: previous.dueAt,
         priority: previous.priority,
+        subjectId: previous.subjectId,
+        folderId: previous.folderId,
+        labelIds: previous.labelIds,
       ),
       completed,
       completed ? DateTime.now() : null,
@@ -74,6 +77,9 @@ class MemoryTaskRepository implements TaskRepository {
       createdAt: records[id]?.createdAt ?? now,
       updatedAt: now,
       completedAt: completedAt,
+      subjectId: draft.subjectId,
+      folderId: draft.folderId,
+      labelIds: List.unmodifiable(draft.labelIds),
     );
     _changes.add(records.values.toList());
   }

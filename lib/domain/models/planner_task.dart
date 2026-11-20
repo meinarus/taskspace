@@ -14,12 +14,18 @@ class TaskDraft {
     this.notes = '',
     this.dueAt,
     this.priority = TaskPriority.medium,
+    this.subjectId,
+    this.folderId,
+    this.labelIds = const [],
   });
 
   final String title;
   final String notes;
   final DateTime? dueAt;
   final TaskPriority priority;
+  final int? subjectId;
+  final int? folderId;
+  final List<int> labelIds;
 
   static String? validateTitle(String? title) {
     if (title == null || title.trim().isEmpty) return 'Enter a task title.';
@@ -38,6 +44,9 @@ class PlannerTask {
     required this.createdAt,
     required this.updatedAt,
     required this.completedAt,
+    this.subjectId,
+    this.folderId,
+    this.labelIds = const [],
   });
 
   final int id;
@@ -49,4 +58,7 @@ class PlannerTask {
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? completedAt;
+  final int? subjectId;
+  final int? folderId;
+  final List<int> labelIds;
 }

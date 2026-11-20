@@ -3,10 +3,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../data/repositories/task_repository.dart';
 import '../../../../domain/models/planner_task.dart';
+import '../../../../domain/models/task_organization.dart';
 
 final tasksProvider = StreamProvider.autoDispose<List<PlannerTask>>((ref) {
   return ref.watch(taskRepositoryProvider).watchTasks();
 });
+
+final organizedTasksProvider = Provider.autoDispose
+    .family<AsyncValue<List<PlannerTask>>, (OrganizationKind, int)>((
+      ref,
+      selection,
+    ) {
+      return ref
+          .watch(tasksProvider)
+          .whenData(
+            (tasks) => tasks
+                .where(
+                  (task) => switch (selection.$1) {
+                    OrganizationKind.subject => task.subjectId == selection.$2,
+                    OrganizationKind.folder => task.folderId == selection.$2,
+                    OrganizationKind.label => task.labelIds.contains(
+                      selection.$2,
+                    ),
+                  },
+                )
+                .toList(),
+          );
+    });
 
 final taskProvider = FutureProvider.autoDispose.family<PlannerTask?, int>((
   ref,
