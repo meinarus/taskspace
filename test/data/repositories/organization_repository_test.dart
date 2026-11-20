@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taskspace/data/database/app_database.dart';
@@ -15,6 +17,34 @@ void main() {
     repository = DriftOrganizationRepository(database);
   });
   tearDown(() => database.close());
+
+  test('Group changes refresh catalog and task streams', () async {
+    final subject = await repository.create(OrganizationKind.subject, 'Math');
+    final tasks = DriftTaskRepository(database);
+    await tasks.createTask(TaskDraft(title: 'Homework', subjectId: subject));
+    final catalogChanges = StreamIterator(repository.watchCatalog());
+    final taskChanges = StreamIterator(tasks.watchTasks());
+    addTearDown(catalogChanges.cancel);
+    addTearDown(taskChanges.cancel);
+    await catalogChanges.moveNext();
+    await taskChanges.moveNext();
+    await repository.rename(OrganizationKind.subject, subject, 'Mathematics');
+    expect(
+      await catalogChanges.moveNext().timeout(const Duration(seconds: 5)),
+      isTrue,
+    );
+    expect(
+      catalogChanges.current.nameOf(OrganizationKind.subject, subject),
+      'Mathematics',
+    );
+    await repository.delete(OrganizationKind.subject, subject);
+    expect(
+      await taskChanges.moveNext().timeout(const Duration(seconds: 5)),
+      isTrue,
+    );
+    expect(taskChanges.current.single.subjectId, isNull);
+    expect(taskChanges.current.single.title, 'Homework');
+  });
 
   test(
     'Assigns optional groups and multiple labels without duplicating tasks',

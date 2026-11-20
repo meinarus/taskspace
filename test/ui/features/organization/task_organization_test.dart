@@ -70,6 +70,47 @@ void main() {
   }
 
   testWidgets(
+    'Long names remain usable on a narrow screen with large text and a dark theme',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      final subject = await organization.create(
+        OrganizationKind.subject,
+        'Introduction to Software Engineering and Application Development',
+      );
+      final labelName =
+          'Reading notes and preparing our final presentation together';
+      final label = await organization.create(
+        OrganizationKind.label,
+        labelName,
+      );
+      await tasks.createTask(
+        TaskDraft(
+          title: 'Read the course material',
+          subjectId: subject,
+          labelIds: [label],
+        ),
+      );
+      await launch(tester);
+      expect(tester.takeException(), isNull);
+      await tapText(tester, 'Read the course material');
+      await tester.tap(find.byTooltip('Edit task'));
+      await tester.pumpAndSettle();
+      await tapText(tester, labelName);
+      await tapText(tester, 'Save changes');
+      expect(tasks.records.values.single.subjectId, subject);
+      expect(tasks.records.values.single.labelIds, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Assigns a subject folder and multiple labels then clears them when editing',
     (tester) async {
       final subject = await organization.create(
