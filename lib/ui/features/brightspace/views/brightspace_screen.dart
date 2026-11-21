@@ -241,7 +241,22 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
           ),
         ],
       ],
-      const SizedBox(height: 24),
+      const SizedBox(height: 16),
+      SwitchListTile(
+        key: const Key('brightspace-auto-sync'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Auto-sync coursework'),
+        subtitle: const Text(
+          'Sync automatically when saving courses, opening the app, and periodically in the background.',
+        ),
+        value: account.autoSyncEnabled,
+        onChanged: busy
+            ? null
+            : (value) => ref
+                  .read(brightspaceActionsProvider.notifier)
+                  .setAutoSyncEnabled(value),
+      ),
+      const SizedBox(height: 16),
       TextButton(
         onPressed: busy ? null : _disconnect,
         child: const Text('Disconnect Brightspace'),

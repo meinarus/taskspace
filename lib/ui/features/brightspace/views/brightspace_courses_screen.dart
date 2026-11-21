@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -305,6 +307,11 @@ class _BrightspaceCoursesScreenState
                                 .read(brightspaceActionsProvider.notifier)
                                 .saveSelection({..._selected!});
                             if (saved && mounted) {
+                              unawaited(
+                                ref
+                                    .read(brightspaceActionsProvider.notifier)
+                                    .autoSync(force: true),
+                              );
                               _leave();
                             }
                           },

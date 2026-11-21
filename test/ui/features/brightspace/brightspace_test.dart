@@ -16,6 +16,7 @@ void main() {
   late FakeBrightspaceApi api;
   late BrightspaceRepository repository;
   late FakeBrightspaceBrowserSession browser;
+  late FakeBrightspaceSyncScheduler scheduler;
   late MemoryTaskRepository tasks;
   late MemoryOrganizationRepository organization;
 
@@ -24,6 +25,7 @@ void main() {
     api = FakeBrightspaceApi();
     repository = BrightspaceRepository(api: api, storage: storage);
     browser = FakeBrightspaceBrowserSession();
+    scheduler = FakeBrightspaceSyncScheduler();
     tasks = MemoryTaskRepository();
     organization = MemoryOrganizationRepository();
   });
@@ -60,6 +62,7 @@ void main() {
           organizationRepositoryProvider.overrideWithValue(organization),
           brightspaceRepositoryProvider.overrideWithValue(repository),
           brightspaceBrowserSessionProvider.overrideWithValue(browser),
+          brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
         ],
         child: largeText
             ? const MediaQuery(
@@ -346,8 +349,8 @@ void main() {
     (tester) async {
       await connect();
       await repository.saveSelection({'101'});
-      api.failure = const BrightspaceException(BrightspaceFailure.expired);
       await launch(tester);
+      api.failure = const BrightspaceException(BrightspaceFailure.expired);
       await tap(tester, find.text('Refresh courses'));
       expect(find.text('Reconnect Brightspace'), findsOneWidget);
       expect(find.text('1 course selected'), findsOneWidget);
@@ -526,4 +529,64 @@ void main() {
       expect(find.text('Submit APK and README.'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Saving course selection auto-syncs coursework and toggle updates auto-sync state',
+    (tester) async {
+      api.courseworkItems = [
+        const BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '99',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Auto-Imported Assignment',
+        ),
+      ];
+      await connect();
+      await launch(tester);
+      await tap(tester, find.text('Manage courses'));
+      await tap(tester, find.byKey(const ValueKey('course-101')));
+      await tap(tester, find.text('Save courses'));
+
+      expect(find.text('Sync complete: imported 1 task.'), findsOneWidget);
+      expect(tasks.records.values.single.title, 'Auto-Imported Assignment');
+      expect(scheduler.configureCalls.last, (enabled: true, hasCourses: true));
+
+      await tap(tester, find.byKey(const Key('brightspace-auto-sync')));
+      expect((await repository.readAccount())!.autoSyncEnabled, isFalse);
+      expect(scheduler.configureCalls.last, (enabled: false, hasCourses: true));
+    },
+  );
+
+  testWidgets('App launch auto-syncs when connected with selected courses', (
+    tester,
+  ) async {
+    api.courseworkItems = [
+      const BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: '88',
+        kind: BrightspaceItemKind.quiz,
+        title: 'Startup Synced Quiz',
+      ),
+    ];
+    await connect();
+    await repository.saveSelection({'101'});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          taskRepositoryProvider.overrideWithValue(tasks),
+          organizationRepositoryProvider.overrideWithValue(organization),
+          brightspaceRepositoryProvider.overrideWithValue(repository),
+          brightspaceBrowserSessionProvider.overrideWithValue(browser),
+          brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
+        ],
+        child: const TaskspaceApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Startup Synced Quiz'), findsOneWidget);
+    expect(scheduler.configureCalls.last, (enabled: true, hasCourses: true));
+  });
 }

@@ -249,4 +249,21 @@ void main() {
     expect(account.needsReconnect, isTrue);
     expect(account.selectedCourseIds, {'101'});
   });
+
+  test(
+    'Persists autoSyncEnabled setting and defaults older data to true',
+    () async {
+      await connect();
+      expect((await repository.readAccount())!.autoSyncEnabled, isTrue);
+
+      await repository.setAutoSyncEnabled(false);
+      final restarted = BrightspaceRepository(api: api, storage: storage);
+      expect((await restarted.readAccount())!.autoSyncEnabled, isFalse);
+
+      final raw = jsonDecode(storage.value!) as Map<String, dynamic>;
+      raw.remove('autoSyncEnabled');
+      storage.value = jsonEncode(raw);
+      expect((await restarted.readAccount())!.autoSyncEnabled, isTrue);
+    },
+  );
 }

@@ -34,6 +34,9 @@ class BrightspaceRepository {
             ? previous!.account.selectedCourseIds
             : {},
         lastSyncedAt: sameAccount ? previous?.account.lastSyncedAt : null,
+        autoSyncEnabled: sameAccount
+            ? (previous?.account.autoSyncEnabled ?? true)
+            : true,
       ),
       credentials: credentials,
       lpVersion: result.lpVersion,
@@ -63,6 +66,7 @@ class BrightspaceRepository {
           semesterDetailsUnavailable: result.semesterDetailsUnavailable,
           selectedCourseIds: stored.account.selectedCourseIds,
           lastSyncedAt: stored.account.lastSyncedAt,
+          autoSyncEnabled: stored.account.autoSyncEnabled,
         ),
         credentials: credentials,
         lpVersion: result.lpVersion,
@@ -124,6 +128,18 @@ class BrightspaceRepository {
     final stored = await _requiredConnection();
     final updated = _StoredConnection(
       account: stored.account.copyWith(lastSyncedAt: syncedAt),
+      credentials: stored.credentials,
+      lpVersion: stored.lpVersion,
+      leVersion: stored.leVersion,
+    );
+    await _write(updated);
+    return updated.account;
+  }
+
+  Future<BrightspaceAccount> setAutoSyncEnabled(bool enabled) async {
+    final stored = await _requiredConnection();
+    final updated = _StoredConnection(
+      account: stored.account.copyWith(autoSyncEnabled: enabled),
       credentials: stored.credentials,
       lpVersion: stored.lpVersion,
       leVersion: stored.leVersion,
@@ -203,6 +219,7 @@ class BrightspaceRepository {
             data['semesterDetailsUnavailable'] as bool? ?? false,
         lastSyncedAt: DateTime.tryParse(data['lastSyncedAt'] as String? ?? '')
             ?.toLocal(),
+        autoSyncEnabled: data['autoSyncEnabled'] as bool? ?? true,
       );
       return _StoredConnection(
         account: account,
@@ -246,6 +263,7 @@ class BrightspaceRepository {
           'lastSyncedAt': stored.account.lastSyncedAt
               ?.toUtc()
               .toIso8601String(),
+          'autoSyncEnabled': stored.account.autoSyncEnabled,
         }),
       );
     } catch (_) {

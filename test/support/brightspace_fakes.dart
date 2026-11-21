@@ -1,6 +1,7 @@
 import 'package:taskspace/data/services/brightspace_api.dart';
 import 'package:taskspace/data/services/brightspace_browser_session.dart';
 import 'package:taskspace/data/services/brightspace_storage.dart';
+import 'package:taskspace/data/services/brightspace_sync_scheduler.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 
@@ -92,5 +93,23 @@ class FakeBrightspaceBrowserSession implements BrightspaceBrowserSession {
   @override
   Future<void> clear() async {
     clearCount++;
+  }
+}
+
+class FakeBrightspaceSyncScheduler implements BrightspaceSyncScheduler {
+  final List<({bool enabled, bool hasCourses})> configureCalls = [];
+  int cancelCount = 0;
+
+  @override
+  Future<void> configure({
+    required bool enabled,
+    required bool hasCourses,
+  }) async {
+    configureCalls.add((enabled: enabled, hasCourses: hasCourses));
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancelCount++;
   }
 }
