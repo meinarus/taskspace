@@ -12,7 +12,21 @@ class ScheduleScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Class schedule')),
+      appBar: AppBar(
+        title: const Text('Class schedule'),
+        actions: [
+          IconButton(
+            tooltip: 'Brightspace',
+            icon: const Icon(Icons.school_outlined),
+            onPressed: () => context.push('/brightspace'),
+          ),
+          IconButton(
+            tooltip: 'Organize tasks',
+            icon: const Icon(Icons.folder_outlined),
+            onPressed: () => context.push('/organization'),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -148,7 +162,7 @@ class _EmptySchedule extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
