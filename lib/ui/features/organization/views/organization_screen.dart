@@ -44,7 +44,9 @@ class _GroupList extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: Text('Delete ${kind.singular}?'),
         content: Text(
-          'Tasks will be kept. This ${kind.singular} will be removed from them.',
+          kind == OrganizationKind.subject
+              ? 'Tasks will be kept with this subject removed. Any class schedules for this subject will be deleted.'
+              : 'Tasks will be kept. This ${kind.singular} will be removed from them.',
         ),
         actions: [
           TextButton(

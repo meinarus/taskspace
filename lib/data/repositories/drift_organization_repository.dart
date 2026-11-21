@@ -101,7 +101,12 @@ class DriftOrganizationRepository implements OrganizationRepository {
     final deleted = await _database.customUpdate(
       'DELETE FROM ${table.actualTableName} WHERE id = ?',
       variables: [Variable<int>(id)],
-      updates: {table, _database.tasks, _database.taskLabels},
+      updates: {
+        table,
+        _database.tasks,
+        _database.taskLabels,
+        _database.classSchedules,
+      },
       updateKind: UpdateKind.delete,
     );
     if (deleted == 0) {

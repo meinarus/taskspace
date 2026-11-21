@@ -4,11 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/database/app_database.dart';
 import '../data/database/database_connection.dart';
-import '../data/repositories/drift_task_repository.dart';
-import '../data/repositories/task_repository.dart';
-import '../data/repositories/drift_organization_repository.dart';
-import '../data/repositories/organization_repository.dart';
 import '../data/repositories/brightspace_repository.dart';
+import '../data/repositories/drift_organization_repository.dart';
+import '../data/repositories/drift_schedule_repository.dart';
+import '../data/repositories/drift_task_repository.dart';
+import '../data/repositories/organization_repository.dart';
+import '../data/repositories/schedule_repository.dart';
+import '../data/repositories/task_repository.dart';
 import '../data/services/brightspace_api.dart';
 import '../data/services/brightspace_browser_session.dart';
 import '../data/services/brightspace_storage.dart';
@@ -26,6 +28,10 @@ final taskRepositoryProvider = Provider<TaskRepository>((ref) {
 
 final organizationRepositoryProvider = Provider<OrganizationRepository>((ref) {
   return DriftOrganizationRepository(ref.watch(databaseProvider));
+});
+
+final scheduleRepositoryProvider = Provider<ScheduleRepository>((ref) {
+  return DriftScheduleRepository(ref.watch(databaseProvider));
 });
 
 final brightspaceRepositoryProvider = Provider<BrightspaceRepository>((ref) {
