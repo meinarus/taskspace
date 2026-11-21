@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:taskspace/data/database/app_database.dart';
 import 'package:taskspace/data/repositories/drift_task_repository.dart';
+import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/data/repositories/drift_organization_repository.dart';
@@ -178,4 +179,176 @@ void main() {
     expect(catalog.nameOf(OrganizationKind.folder, folder), 'Proposals');
     expect(catalog.nameOf(OrganizationKind.label, label), 'Group work');
   });
+
+  test('Brightspace sync imports coursework, updates existing records without duplicates, and preserves local state', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = DriftTaskRepository(database);
+    final organization = DriftOrganizationRepository(database);
+    final folder = await organization.create(OrganizationKind.folder, 'Week 5');
+    final label = await organization.create(
+      OrganizationKind.label,
+      'Important',
+    );
+    final existingSubject = await organization.create(
+      OrganizationKind.subject,
+      'software engineering 2',
+    );
+
+    final firstSync = DateTime(2026, 11, 21, 10, 0);
+    final firstCounts = await repository.syncBrightspaceCoursework(
+      'https://school.example',
+      [
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '11',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Lab 1',
+          notes: 'Submit PDF',
+          dueAt: DateTime(2026, 11, 25, 23, 59),
+        ),
+        BrightspaceCourseworkItem(
+          courseId: '102',
+          courseName: 'Algorithms',
+          itemId: '21',
+          kind: BrightspaceItemKind.quiz,
+          title: 'Quiz 1',
+          dueAt: DateTime(2026, 11, 26, 12, 0),
+        ),
+        // Duplicate entry in the same batch should be ignored.
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '11',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Lab 1',
+        ),
+      ],
+      firstSync,
+    );
+    expect(firstCounts, (imported: 2, updated: 0, unchanged: 0));
+
+    var tasks = await repository.watchTasks().first;
+    expect(tasks, hasLength(2));
+    final lab = tasks.firstWhere((task) => task.brightspaceItemId == '11');
+    expect(lab.subjectId, existingSubject);
+    expect(lab.isBrightspaceImported, isTrue);
+    expect(lab.brightspaceItemKind, BrightspaceItemKind.assignment);
+
+    // Mark completed and add local organization + priority.
+    await repository.setCompleted(lab.id, true);
+    await repository.updateTask(
+      lab.id,
+      TaskDraft(
+        title: lab.title,
+        notes: lab.notes,
+        dueAt: lab.dueAt,
+        priority: TaskPriority.high,
+        subjectId: lab.subjectId,
+        folderId: folder,
+        labelIds: [label],
+      ),
+    );
+
+    final secondSync = DateTime(2026, 11, 21, 12, 0);
+    final secondCounts = await repository.syncBrightspaceCoursework(
+      'https://school.example',
+      [
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '11',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Lab 1 (Revised)',
+          notes: 'Submit PDF and ZIP',
+          dueAt: DateTime(2026, 11, 27, 23, 59),
+        ),
+        BrightspaceCourseworkItem(
+          courseId: '102',
+          courseName: 'Algorithms',
+          itemId: '21',
+          kind: BrightspaceItemKind.quiz,
+          title: 'Quiz 1',
+          dueAt: DateTime(2026, 11, 26, 12, 0),
+        ),
+      ],
+      secondSync,
+    );
+    expect(secondCounts, (imported: 0, updated: 1, unchanged: 1));
+
+    tasks = await repository.watchTasks().first;
+    expect(tasks, hasLength(2));
+    final updatedLab = (await repository.getTask(lab.id))!;
+    expect(updatedLab.title, 'Lab 1 (Revised)');
+    expect(updatedLab.notes, 'Submit PDF and ZIP');
+    expect(updatedLab.dueAt, DateTime(2026, 11, 27, 23, 59));
+    expect(updatedLab.isCompleted, isTrue);
+    expect(updatedLab.completedAt, isNotNull);
+    expect(updatedLab.priority, TaskPriority.high);
+    expect(updatedLab.folderId, folder);
+    expect(updatedLab.labelIds, [label]);
+    expect(updatedLab.brightspaceSyncedAt, secondSync);
+  });
+
+  test(
+    'Migrates version 2 without losing tasks or organization data',
+    () async {
+      final database = AppDatabase(
+        NativeDatabase.memory(
+          setup: (sqlite) {
+            sqlite.execute('''
+              CREATE TABLE subjects (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE);
+              CREATE TABLE folders (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE);
+              CREATE TABLE labels (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE);
+              CREATE TABLE tasks (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                due_at INTEGER,
+                priority INTEGER NOT NULL,
+                is_completed INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                completed_at INTEGER,
+                subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
+                folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL
+              );
+              CREATE TABLE task_labels (
+                task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+                PRIMARY KEY (task_id, label_id)
+              );
+              INSERT INTO subjects VALUES (1, 'Math');
+              INSERT INTO tasks VALUES (9, 'Existing v2 task', 'Notes', 1800000000, 1, 0, 1700000000, 1700000000, NULL, 1, NULL);
+              PRAGMA user_version = 2;
+            ''');
+          },
+        ),
+      );
+      addTearDown(database.close);
+
+      final repository = DriftTaskRepository(database);
+      final existing = (await repository.getTask(9))!;
+      expect(existing.title, 'Existing v2 task');
+      expect(existing.subjectId, 1);
+      expect(existing.isBrightspaceImported, isFalse);
+
+      final counts = await repository.syncBrightspaceCoursework(
+        'https://school.example',
+        const [
+          BrightspaceCourseworkItem(
+            courseId: '101',
+            courseName: 'Math',
+            itemId: '55',
+            kind: BrightspaceItemKind.assignment,
+            title: 'Imported Assignment',
+          ),
+        ],
+        DateTime(2026, 11, 21),
+      );
+      expect(counts, (imported: 1, updated: 0, unchanged: 0));
+      expect(await repository.watchTasks().first, hasLength(2));
+    },
+  );
 }

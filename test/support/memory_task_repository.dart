@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:taskspace/data/repositories/task_repository.dart';
+import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 
 class MemoryTaskRepository implements TaskRepository {
@@ -61,12 +62,101 @@ class MemoryTaskRepository implements TaskRepository {
     );
   }
 
+  @override
+  Future<({int imported, int updated, int unchanged})>
+  syncBrightspaceCoursework(
+    String origin,
+    List<BrightspaceCourseworkItem> items,
+    DateTime syncedAt,
+  ) async {
+    _checkWrite();
+    final existingByKey = <(String, BrightspaceItemKind, String), PlannerTask>{
+      for (final task in records.values)
+        if (task.brightspaceOrigin == origin &&
+            task.brightspaceCourseId != null &&
+            task.brightspaceItemKind != null &&
+            task.brightspaceItemId != null)
+          (
+            task.brightspaceCourseId!,
+            task.brightspaceItemKind!,
+            task.brightspaceItemId!,
+          ): task,
+    };
+    final seenKeys = <(String, BrightspaceItemKind, String)>{};
+    var imported = 0;
+    var updated = 0;
+    var unchanged = 0;
+
+    for (final item in items) {
+      final title = item.title.trim();
+      if (title.isEmpty) continue;
+      final key = (item.courseId, item.kind, item.itemId);
+      if (!seenKeys.add(key)) continue;
+
+      final notes = item.notes.trim();
+      final dueAt = item.dueAt?.toLocal();
+      final existing = existingByKey[key];
+      if (existing == null) {
+        final id = _nextId++;
+        records[id] = PlannerTask(
+          id: id,
+          title: title,
+          notes: notes,
+          dueAt: dueAt,
+          priority: TaskPriority.medium,
+          isCompleted: false,
+          createdAt: syncedAt,
+          updatedAt: syncedAt,
+          completedAt: null,
+          brightspaceOrigin: origin,
+          brightspaceCourseId: item.courseId,
+          brightspaceItemKind: item.kind,
+          brightspaceItemId: item.itemId,
+          brightspaceSyncedAt: syncedAt,
+        );
+        imported++;
+      } else {
+        final changed =
+            existing.title != title ||
+            existing.notes != notes ||
+            existing.dueAt != dueAt;
+        records[existing.id] = PlannerTask(
+          id: existing.id,
+          title: title,
+          notes: notes,
+          dueAt: dueAt,
+          priority: existing.priority,
+          isCompleted: existing.isCompleted,
+          createdAt: existing.createdAt,
+          updatedAt: changed ? syncedAt : existing.updatedAt,
+          completedAt: existing.completedAt,
+          subjectId: existing.subjectId,
+          folderId: existing.folderId,
+          labelIds: existing.labelIds,
+          brightspaceOrigin: existing.brightspaceOrigin,
+          brightspaceCourseId: existing.brightspaceCourseId,
+          brightspaceItemKind: existing.brightspaceItemKind,
+          brightspaceItemId: existing.brightspaceItemId,
+          brightspaceSyncedAt: syncedAt,
+        );
+        if (changed) {
+          updated++;
+        } else {
+          unchanged++;
+        }
+      }
+    }
+    _changes.add(records.values.toList());
+    return (imported: imported, updated: updated, unchanged: unchanged);
+  }
+
   void _checkWrite() {
     if (failWrites) throw StateError('Storage unavailable');
   }
 
   void _save(int id, TaskDraft draft, bool completed, DateTime? completedAt) {
     final now = DateTime.now();
+    final previous = records[id];
     records[id] = PlannerTask(
       id: id,
       title: draft.title.trim(),
@@ -74,12 +164,17 @@ class MemoryTaskRepository implements TaskRepository {
       dueAt: draft.dueAt,
       priority: draft.priority,
       isCompleted: completed,
-      createdAt: records[id]?.createdAt ?? now,
+      createdAt: previous?.createdAt ?? now,
       updatedAt: now,
       completedAt: completedAt,
       subjectId: draft.subjectId,
       folderId: draft.folderId,
       labelIds: List.unmodifiable(draft.labelIds),
+      brightspaceOrigin: previous?.brightspaceOrigin,
+      brightspaceCourseId: previous?.brightspaceCourseId,
+      brightspaceItemKind: previous?.brightspaceItemKind,
+      brightspaceItemId: previous?.brightspaceItemId,
+      brightspaceSyncedAt: previous?.brightspaceSyncedAt,
     );
     _changes.add(records.values.toList());
   }

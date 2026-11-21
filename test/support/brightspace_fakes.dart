@@ -2,6 +2,7 @@ import 'package:taskspace/data/services/brightspace_api.dart';
 import 'package:taskspace/data/services/brightspace_browser_session.dart';
 import 'package:taskspace/data/services/brightspace_storage.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
+import 'package:taskspace/domain/models/brightspace_coursework.dart';
 
 final testCredentials = BrightspaceCredentials({
   'd2lSessionVal': 'test-session',
@@ -39,6 +40,8 @@ class FakeBrightspaceApi extends BrightspaceApi {
     ),
     const BrightspaceCourse(id: '102', name: 'Algorithms', code: 'CS2'),
   ];
+  List<BrightspaceCourseworkItem> courseworkItems = [];
+  Set<String> partialCourseIds = {};
 
   @override
   Future<BrightspaceApiResult> load(
@@ -56,6 +59,27 @@ class FakeBrightspaceApi extends BrightspaceApi {
       leVersion: '1.82',
       courses: courses,
       semesterDetailsUnavailable: semesterDetailsUnavailable,
+    );
+  }
+
+  @override
+  Future<BrightspaceCourseworkResult> loadCoursework(
+    String origin,
+    String leVersion,
+    BrightspaceCredentials credentials,
+    List<BrightspaceCourse> courses,
+  ) async {
+    if (failure != null) throw failure!;
+    if (!credentials.isComplete) {
+      throw const BrightspaceException(BrightspaceFailure.expired);
+    }
+    final requestedIds = courses.map((course) => course.id).toSet();
+    return BrightspaceCourseworkResult(
+      origin: brightspaceOrigin(origin).origin,
+      items: courseworkItems
+          .where((item) => requestedIds.contains(item.courseId))
+          .toList(),
+      partialCourseIds: partialCourseIds.intersection(requestedIds),
     );
   }
 }
