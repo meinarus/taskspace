@@ -11,6 +11,9 @@ import '../domain/models/task_organization.dart';
 import '../ui/features/brightspace/views/brightspace_screen.dart';
 import '../ui/features/brightspace/views/brightspace_login_screen.dart';
 import '../ui/features/brightspace/views/brightspace_courses_screen.dart';
+import '../ui/features/schedule/views/class_schedule_edit_screen.dart';
+import '../ui/features/schedule/views/class_schedule_form_screen.dart';
+import '../ui/features/schedule/views/schedule_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
@@ -49,6 +52,23 @@ final routerProvider = Provider<GoRouter>((ref) {
                       )
                       .firstOrNull,
                   groupId: int.tryParse(state.pathParameters['id'] ?? '') ?? -1,
+                ),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: 'schedule',
+            builder: (context, state) => const ScheduleScreen(),
+            routes: [
+              GoRoute(
+                path: 'new',
+                builder: (context, state) => const ClassScheduleFormScreen(),
+              ),
+              GoRoute(
+                path: ':id/edit',
+                builder: (context, state) => ClassScheduleEditScreen(
+                  scheduleId:
+                      int.tryParse(state.pathParameters['id'] ?? '') ?? -1,
                 ),
               ),
             ],
