@@ -1,0 +1,95 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:workmanager/workmanager.dart';
+
+import '../../domain/models/brightspace_account.dart';
+import '../../domain/models/brightspace_coursework.dart';
+import '../database/app_database.dart';
+import '../database/database_connection.dart';
+import '../repositories/brightspace_repository.dart';
+import '../repositories/drift_task_repository.dart';
+import '../repositories/task_repository.dart';
+import 'brightspace_api.dart';
+import 'brightspace_storage.dart';
+
+class BrightspaceSyncOutcome {
+  const BrightspaceSyncOutcome({this.summary, this.retryLater = false});
+
+  final BrightspaceSyncSummary? summary;
+  final bool retryLater;
+}
+
+Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
+  required BrightspaceRepository brightspace,
+  required TaskRepository tasks,
+  DateTime Function()? clock,
+  bool requireAutoSyncEnabled = false,
+  Duration? minInterval,
+}) async {
+  final account = await brightspace.readAccount();
+  if (account == null) {
+    throw const BrightspaceException(BrightspaceFailure.expired);
+  }
+  if (requireAutoSyncEnabled && !account.autoSyncEnabled) {
+    return const BrightspaceSyncOutcome();
+  }
+  if (account.needsReconnect || account.selectedCourseIds.isEmpty) {
+    return const BrightspaceSyncOutcome();
+  }
+  final now = (clock ?? DateTime.now)();
+  if (minInterval != null &&
+      account.lastSyncedAt != null &&
+      now.difference(account.lastSyncedAt!) < minInterval) {
+    return const BrightspaceSyncOutcome();
+  }
+
+  final fetched = await brightspace.fetchSelectedCoursework();
+  final counts = await tasks.syncBrightspaceCoursework(
+    fetched.origin,
+    fetched.items,
+    now,
+  );
+  await brightspace.recordSync(now);
+  return BrightspaceSyncOutcome(
+    summary: BrightspaceSyncSummary(
+      importedCount: counts.imported,
+      updatedCount: counts.updated,
+      unchangedCount: counts.unchanged,
+      courseCount: account.selectedCourseIds.length,
+      partialCourseCount: fetched.partialCourseIds.length,
+      syncedAt: now,
+    ),
+  );
+}
+
+@pragma('vm:entry-point')
+void brightspaceWorkmanagerDispatcher() {
+  Workmanager().executeTask((taskName, inputData) async {
+    WidgetsFlutterBinding.ensureInitialized();
+    final api = BrightspaceApi();
+    final database = AppDatabase(openDatabase());
+    try {
+      final brightspace = BrightspaceRepository(
+        api: api,
+        storage: SecureBrightspaceStorage(),
+      );
+      final tasks = DriftTaskRepository(database);
+      await runBrightspaceCourseworkSync(
+        brightspace: brightspace,
+        tasks: tasks,
+        requireAutoSyncEnabled: true,
+      );
+      return true;
+    } on BrightspaceException catch (error) {
+      // Transient network issues can be retried by WorkManager; expired sessions
+      // or storage errors wait until the user opens the app and reconnects.
+      return error.kind != BrightspaceFailure.network;
+    } catch (_) {
+      return false;
+    } finally {
+      api.close();
+      unawaited(database.close());
+    }
+  });
+}

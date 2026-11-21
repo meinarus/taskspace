@@ -5,6 +5,7 @@ import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
+import 'package:taskspace/domain/models/brightspace_coursework.dart';
 
 import '../../../support/brightspace_fakes.dart';
 import '../../../support/memory_organization_repository.dart';
@@ -15,6 +16,7 @@ void main() {
   late FakeBrightspaceApi api;
   late BrightspaceRepository repository;
   late FakeBrightspaceBrowserSession browser;
+  late FakeBrightspaceSyncScheduler scheduler;
   late MemoryTaskRepository tasks;
   late MemoryOrganizationRepository organization;
 
@@ -23,6 +25,7 @@ void main() {
     api = FakeBrightspaceApi();
     repository = BrightspaceRepository(api: api, storage: storage);
     browser = FakeBrightspaceBrowserSession();
+    scheduler = FakeBrightspaceSyncScheduler();
     tasks = MemoryTaskRepository();
     organization = MemoryOrganizationRepository();
   });
@@ -59,6 +62,7 @@ void main() {
           organizationRepositoryProvider.overrideWithValue(organization),
           brightspaceRepositoryProvider.overrideWithValue(repository),
           brightspaceBrowserSessionProvider.overrideWithValue(browser),
+          brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
         ],
         child: largeText
             ? const MediaQuery(
@@ -345,8 +349,8 @@ void main() {
     (tester) async {
       await connect();
       await repository.saveSelection({'101'});
-      api.failure = const BrightspaceException(BrightspaceFailure.expired);
       await launch(tester);
+      api.failure = const BrightspaceException(BrightspaceFailure.expired);
       await tap(tester, find.text('Refresh courses'));
       expect(find.text('Reconnect Brightspace'), findsOneWidget);
       expect(find.text('1 course selected'), findsOneWidget);
@@ -440,4 +444,149 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Sync coursework requires selected courses, imports tasks, updates without duplicates, and shows source details',
+    (tester) async {
+      await connect();
+      await launch(tester);
+
+      expect(
+        find.text(
+          'Select at least one course to import assignments and quizzes.',
+        ),
+        findsOneWidget,
+      );
+
+      await tap(tester, find.text('Manage courses'));
+      await tap(tester, find.byKey(const ValueKey('course-101')));
+      await tap(tester, find.text('Save courses'));
+      api.courseworkItems = [
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '11',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Sprint 1 Prototype',
+          notes: 'Submit APK link.',
+          dueAt: DateTime(2026, 12, 1, 23, 59),
+        ),
+        const BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '21',
+          kind: BrightspaceItemKind.quiz,
+          title: 'Architecture Quiz',
+        ),
+      ];
+      api.partialCourseIds = {'101'};
+
+      await tap(tester, find.text('Sync coursework'));
+      expect(find.text('Sync complete: imported 2 tasks.'), findsOneWidget);
+      expect(
+        find.text('Some coursework tools were unavailable for 1 course.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Last synced:'), findsOneWidget);
+      expect(tasks.records, hasLength(2));
+
+      api.partialCourseIds = {};
+      api.courseworkItems = [
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '11',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Sprint 1 Prototype (Final)',
+          notes: 'Submit APK and README.',
+          dueAt: DateTime(2026, 12, 2, 23, 59),
+        ),
+        const BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '21',
+          kind: BrightspaceItemKind.quiz,
+          title: 'Architecture Quiz',
+        ),
+      ];
+
+      await tap(tester, find.text('Sync coursework'));
+      expect(find.text('Sync complete: updated 1 task.'), findsOneWidget);
+      expect(tasks.records, hasLength(2));
+
+      await tap(tester, find.byTooltip('Back'));
+      expect(find.text('Sprint 1 Prototype (Final)'), findsOneWidget);
+      expect(find.text('Brightspace · Assignment'), findsOneWidget);
+      expect(find.text('Brightspace · Quiz'), findsOneWidget);
+
+      await tap(tester, find.text('Sprint 1 Prototype (Final)'));
+      expect(find.text('Brightspace Assignment'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Submit APK and README.'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Submit APK and README.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Saving course selection auto-syncs coursework and toggle updates auto-sync state',
+    (tester) async {
+      api.courseworkItems = [
+        const BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '99',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Auto-Imported Assignment',
+        ),
+      ];
+      await connect();
+      await launch(tester);
+      await tap(tester, find.text('Manage courses'));
+      await tap(tester, find.byKey(const ValueKey('course-101')));
+      await tap(tester, find.text('Save courses'));
+
+      expect(find.text('Sync complete: imported 1 task.'), findsOneWidget);
+      expect(tasks.records.values.single.title, 'Auto-Imported Assignment');
+      expect(scheduler.configureCalls.last, (enabled: true, hasCourses: true));
+
+      await tap(tester, find.byKey(const Key('brightspace-auto-sync')));
+      expect((await repository.readAccount())!.autoSyncEnabled, isFalse);
+      expect(scheduler.configureCalls.last, (enabled: false, hasCourses: true));
+    },
+  );
+
+  testWidgets('App launch auto-syncs when connected with selected courses', (
+    tester,
+  ) async {
+    api.courseworkItems = [
+      const BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: '88',
+        kind: BrightspaceItemKind.quiz,
+        title: 'Startup Synced Quiz',
+      ),
+    ];
+    await connect();
+    await repository.saveSelection({'101'});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          taskRepositoryProvider.overrideWithValue(tasks),
+          organizationRepositoryProvider.overrideWithValue(organization),
+          brightspaceRepositoryProvider.overrideWithValue(repository),
+          brightspaceBrowserSessionProvider.overrideWithValue(browser),
+          brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
+        ],
+        child: const TaskspaceApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Startup Synced Quiz'), findsOneWidget);
+    expect(scheduler.configureCalls.last, (enabled: true, hasCourses: true));
+  });
 }

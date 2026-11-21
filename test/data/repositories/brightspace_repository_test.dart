@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
+import 'package:taskspace/domain/models/brightspace_coursework.dart';
 
 import '../../support/brightspace_fakes.dart';
 
@@ -201,6 +202,68 @@ void main() {
       expect(storage.value, '{broken');
       await repository.disconnect();
       expect(await repository.readAccount(), isNull);
+    },
+  );
+
+  test(
+    'Fetches coursework only for selected courses and persists lastSyncedAt',
+    () async {
+      await connect();
+      await repository.saveSelection({'101'});
+      api.courseworkItems = [
+        const BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '1',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Milestone 4',
+        ),
+        const BrightspaceCourseworkItem(
+          courseId: '102',
+          courseName: 'Algorithms',
+          itemId: '2',
+          kind: BrightspaceItemKind.quiz,
+          title: 'Ignored Quiz',
+        ),
+      ];
+
+      final fetched = await repository.fetchSelectedCoursework();
+      expect(fetched.items.map((item) => item.title), ['Milestone 4']);
+
+      final syncedAt = DateTime(2026, 11, 21, 18, 30);
+      await repository.recordSync(syncedAt);
+      final restarted = BrightspaceRepository(api: api, storage: storage);
+      expect((await restarted.readAccount())!.lastSyncedAt, syncedAt);
+    },
+  );
+
+  test('Session expiry during coursework sync requires reconnect and keeps selection', () async {
+    await connect();
+    await repository.saveSelection({'101'});
+    api.failure = const BrightspaceException(BrightspaceFailure.expired);
+    await expectLater(
+      repository.fetchSelectedCoursework(),
+      throwsA(isA<BrightspaceException>()),
+    );
+    final account = (await repository.readAccount())!;
+    expect(account.needsReconnect, isTrue);
+    expect(account.selectedCourseIds, {'101'});
+  });
+
+  test(
+    'Persists autoSyncEnabled setting and defaults older data to true',
+    () async {
+      await connect();
+      expect((await repository.readAccount())!.autoSyncEnabled, isTrue);
+
+      await repository.setAutoSyncEnabled(false);
+      final restarted = BrightspaceRepository(api: api, storage: storage);
+      expect((await restarted.readAccount())!.autoSyncEnabled, isFalse);
+
+      final raw = jsonDecode(storage.value!) as Map<String, dynamic>;
+      raw.remove('autoSyncEnabled');
+      storage.value = jsonEncode(raw);
+      expect((await restarted.readAccount())!.autoSyncEnabled, isTrue);
     },
   );
 }

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taskspace/data/services/brightspace_api.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
+import 'package:taskspace/domain/models/brightspace_coursework.dart';
 
 import '../../support/brightspace_fakes.dart';
 
@@ -342,4 +343,184 @@ void main() {
       expect(credentials.cookies.keys, ['d2lSecureSessionVal']);
     },
   );
+
+  test('Loads assignments and paginated quizzes while skipping hidden or inactive items', () async {
+    final api = BrightspaceApi(
+      client: Dio()
+        ..httpClientAdapter = FixtureAdapter((request) {
+          if (request.uri.path == '/d2l/api/le/1.82/101/dropbox/folders/') {
+            return json([
+              {
+                'Id': 11,
+                'Name': '  Lab Report 1  ',
+                'Instructions': {
+                  'Text': 'Upload PDF.',
+                  'Html': '<p>Upload PDF.</p>',
+                },
+                'DueDate': '2026-12-01T23:59:00.000Z',
+                'IsHidden': false,
+              },
+              {'Id': 12, 'Name': 'Hidden Folder', 'IsHidden': true},
+            ]);
+          }
+          if (request.uri.path == '/d2l/api/le/1.82/101/quizzes/') {
+            if (request.queryParameters['bookmark'] == 'page2') {
+              return json({
+                'Objects': [
+                  {
+                    'QuizId': 22,
+                    'Name': 'Quiz 2',
+                    'IsActive': true,
+                    'DueDate': null,
+                    'Description': {
+                      'Text': {
+                        'Text': '',
+                        'Html': '<p>Covers <b>chapters 3 &amp; 4</b>.</p>',
+                      },
+                      'IsDisplayed': true,
+                    },
+                  },
+                  {'QuizId': 23, 'Name': 'Draft Quiz', 'IsActive': false},
+                ],
+                'Next': null,
+              });
+            }
+            return json({
+              'Objects': [
+                {
+                  'QuizId': 21,
+                  'Name': 'Quiz 1',
+                  'IsActive': true,
+                  'DueDate': '2026-11-28T15:00:00.000Z',
+                  'Description': {
+                    'Text': {'Text': 'Hidden description'},
+                    'IsDisplayed': false,
+                  },
+                },
+              ],
+              'Next': '/d2l/api/le/1.82/101/quizzes/?bookmark=page2',
+            });
+          }
+          return ResponseBody.fromString('{}', 404);
+        }),
+    );
+    addTearDown(api.close);
+
+    final result = await api.loadCoursework(
+      'https://school.example',
+      '1.82',
+      testCredentials,
+      const [BrightspaceCourse(id: '101', name: 'Software Engineering')],
+    );
+
+    expect(result.partialCourseIds, isEmpty);
+    expect(result.items, hasLength(3));
+    expect(result.items[0].kind, BrightspaceItemKind.assignment);
+    expect(result.items[0].itemId, '11');
+    expect(result.items[0].title, 'Lab Report 1');
+    expect(result.items[0].notes, 'Upload PDF.');
+    expect(result.items[0].dueAt, DateTime.utc(2026, 12, 1, 23, 59).toLocal());
+    expect(result.items[1].kind, BrightspaceItemKind.quiz);
+    expect(result.items[1].itemId, '21');
+    expect(result.items[1].notes, isEmpty);
+    expect(result.items[2].kind, BrightspaceItemKind.quiz);
+    expect(result.items[2].itemId, '22');
+    expect(result.items[2].notes, 'Covers chapters 3 & 4.');
+  });
+
+  test(
+    'Marks unavailable course tools as partial without failing other courses',
+    () async {
+      final api = BrightspaceApi(
+        client: Dio()
+          ..httpClientAdapter = FixtureAdapter((request) {
+            if (request.uri.path == '/d2l/api/le/1.82/101/dropbox/folders/') {
+              return ResponseBody.fromString('{}', 403);
+            }
+            if (request.uri.path == '/d2l/api/le/1.82/101/quizzes/') {
+              return json({
+                'Objects': [
+                  {'QuizId': 31, 'Name': 'Midterm Quiz', 'IsActive': true},
+                ],
+                'Next': null,
+              });
+            }
+            if (request.uri.path == '/d2l/api/le/1.82/102/dropbox/folders/') {
+              return json([
+                {'Id': 41, 'Name': 'Problem Set 1'},
+              ]);
+            }
+            if (request.uri.path == '/d2l/api/le/1.82/102/quizzes/') {
+              return json({'Objects': <Object>[], 'Next': null});
+            }
+            return ResponseBody.fromString('{}', 404);
+          }),
+      );
+      addTearDown(api.close);
+
+      final result = await api.loadCoursework(
+        'https://school.example',
+        '1.82',
+        testCredentials,
+        const [
+          BrightspaceCourse(id: '101', name: 'Course 101'),
+          BrightspaceCourse(id: '102', name: 'Course 102'),
+        ],
+      );
+
+      expect(result.partialCourseIds, {'101'});
+      expect(result.items.map((item) => item.title), [
+        'Midterm Quiz',
+        'Problem Set 1',
+      ]);
+    },
+  );
+
+  test('Rejects cross-origin quiz pagination links and expiry', () async {
+    final crossOriginApi = BrightspaceApi(
+      client: Dio()
+        ..httpClientAdapter = FixtureAdapter((request) {
+          if (request.uri.path.endsWith('/dropbox/folders/')) {
+            return json(<Object>[]);
+          }
+          return json({
+            'Objects': <Object>[],
+            'Next': 'https://evil.example/d2l/api/le/1.82/101/quizzes/?p=2',
+          });
+        }),
+    );
+    addTearDown(crossOriginApi.close);
+    await expectLater(
+      crossOriginApi.loadCoursework(
+        'https://school.example',
+        '1.82',
+        testCredentials,
+        const [BrightspaceCourse(id: '101', name: 'Course 101')],
+      ),
+      throwsA(failure(BrightspaceFailure.invalidResponse)),
+    );
+
+    final expiredApi = BrightspaceApi(
+      client: Dio()
+        ..httpClientAdapter = FixtureAdapter(
+          (_) => ResponseBody.fromString(
+            '<html>Login</html>',
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['text/html'],
+            },
+          ),
+        ),
+    );
+    addTearDown(expiredApi.close);
+    await expectLater(
+      expiredApi.loadCoursework(
+        'https://school.example',
+        '1.82',
+        testCredentials,
+        const [BrightspaceCourse(id: '101', name: 'Course 101')],
+      ),
+      throwsA(failure(BrightspaceFailure.expired)),
+    );
+  });
 }

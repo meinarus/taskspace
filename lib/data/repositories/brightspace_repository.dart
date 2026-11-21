@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../domain/models/brightspace_account.dart';
+import '../../domain/models/brightspace_coursework.dart';
 import '../services/brightspace_api.dart';
 import '../services/brightspace_storage.dart';
 
@@ -32,6 +33,10 @@ class BrightspaceRepository {
         selectedCourseIds: sameAccount
             ? previous!.account.selectedCourseIds
             : {},
+        lastSyncedAt: sameAccount ? previous?.account.lastSyncedAt : null,
+        autoSyncEnabled: sameAccount
+            ? (previous?.account.autoSyncEnabled ?? true)
+            : true,
       ),
       credentials: credentials,
       lpVersion: result.lpVersion,
@@ -60,6 +65,8 @@ class BrightspaceRepository {
           courses: result.courses,
           semesterDetailsUnavailable: result.semesterDetailsUnavailable,
           selectedCourseIds: stored.account.selectedCourseIds,
+          lastSyncedAt: stored.account.lastSyncedAt,
+          autoSyncEnabled: stored.account.autoSyncEnabled,
         ),
         credentials: credentials,
         lpVersion: result.lpVersion,
@@ -79,6 +86,66 @@ class BrightspaceRepository {
       }
       rethrow;
     }
+  }
+
+  Future<BrightspaceCourseworkResult> fetchSelectedCoursework() async {
+    final stored = await _requiredConnection();
+    final credentials = stored.credentials;
+    if (credentials == null) {
+      throw const BrightspaceException(BrightspaceFailure.expired);
+    }
+    final selectedCourses = stored.account.courses
+        .where((course) => stored.account.selectedCourseIds.contains(course.id))
+        .toList();
+    if (selectedCourses.isEmpty) {
+      return BrightspaceCourseworkResult(
+        origin: stored.account.origin,
+        items: const [],
+      );
+    }
+    try {
+      return await _api.loadCoursework(
+        stored.account.origin,
+        stored.leVersion,
+        credentials,
+        selectedCourses,
+      );
+    } on BrightspaceException catch (error) {
+      if (error.kind == BrightspaceFailure.expired) {
+        await _write(
+          _StoredConnection(
+            account: stored.account.copyWith(needsReconnect: true),
+            lpVersion: stored.lpVersion,
+            leVersion: stored.leVersion,
+          ),
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<BrightspaceAccount> recordSync(DateTime syncedAt) async {
+    final stored = await _requiredConnection();
+    final updated = _StoredConnection(
+      account: stored.account.copyWith(lastSyncedAt: syncedAt),
+      credentials: stored.credentials,
+      lpVersion: stored.lpVersion,
+      leVersion: stored.leVersion,
+    );
+    await _write(updated);
+    return updated.account;
+  }
+
+  Future<BrightspaceAccount> setAutoSyncEnabled(bool enabled) async {
+    final stored = await _requiredConnection();
+    final updated = _StoredConnection(
+      account: stored.account.copyWith(autoSyncEnabled: enabled),
+      credentials: stored.credentials,
+      lpVersion: stored.lpVersion,
+      leVersion: stored.leVersion,
+    );
+    await _write(updated);
+    return updated.account;
   }
 
   Future<BrightspaceAccount> saveSelection(Set<String> ids) async {
@@ -150,6 +217,9 @@ class BrightspaceRepository {
         needsReconnect: credentials == null,
         semesterDetailsUnavailable:
             data['semesterDetailsUnavailable'] as bool? ?? false,
+        lastSyncedAt: DateTime.tryParse(data['lastSyncedAt'] as String? ?? '')
+            ?.toLocal(),
+        autoSyncEnabled: data['autoSyncEnabled'] as bool? ?? true,
       );
       return _StoredConnection(
         account: account,
@@ -190,6 +260,10 @@ class BrightspaceRepository {
           'leVersion': stored.leVersion,
           'semesterDetailsUnavailable':
               stored.account.semesterDetailsUnavailable,
+          'lastSyncedAt': stored.account.lastSyncedAt
+              ?.toUtc()
+              .toIso8601String(),
+          'autoSyncEnabled': stored.account.autoSyncEnabled,
         }),
       );
     } catch (_) {

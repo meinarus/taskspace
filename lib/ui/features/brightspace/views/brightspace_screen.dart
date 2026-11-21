@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/brightspace_account.dart';
+import '../../../../domain/models/brightspace_coursework.dart';
+import '../../tasks/views/task_format.dart';
 import '../view_models/brightspace_providers.dart';
 
 class BrightspaceScreen extends ConsumerStatefulWidget {
@@ -37,6 +39,7 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
   Widget build(BuildContext context) {
     final account = ref.watch(brightspaceAccountProvider);
     final actions = ref.watch(brightspaceActionsProvider);
+    final syncSummary = ref.watch(brightspaceSyncSummaryProvider);
     final busy = actions.isLoading;
     return Scaffold(
       appBar: AppBar(title: const Text('Brightspace')),
@@ -70,7 +73,7 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
                   ),
                   data: (value) => value == null
                       ? _connectForm(busy)
-                      : _connection(value, busy),
+                      : _connection(value, syncSummary, busy),
                 ),
                 if (actions.hasError) ...[
                   const SizedBox(height: 16),
@@ -145,7 +148,11 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
     ),
   );
 
-  Widget _connection(BrightspaceAccount account, bool busy) => Column(
+  Widget _connection(
+    BrightspaceAccount account,
+    BrightspaceSyncSummary? syncSummary,
+    bool busy,
+  ) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Icon(
@@ -167,6 +174,10 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
       ),
       const SizedBox(height: 8),
       const Text('Choose the courses you want to import coursework from.'),
+      if (account.lastSyncedAt != null) ...[
+        const SizedBox(height: 8),
+        Text('Last synced: ${formatDeadline(context, account.lastSyncedAt)}'),
+      ],
       const SizedBox(height: 16),
       if (account.needsReconnect) ...[
         const Text(
@@ -184,6 +195,16 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
         spacing: 12,
         runSpacing: 12,
         children: [
+          if (!account.needsReconnect)
+            FilledButton.icon(
+              onPressed: busy || account.selectedCourseIds.isEmpty
+                  ? null
+                  : () => ref
+                        .read(brightspaceActionsProvider.notifier)
+                        .syncCoursework(),
+              icon: const Icon(Icons.sync),
+              label: const Text('Sync coursework'),
+            ),
           OutlinedButton(
             onPressed: busy
                 ? null
@@ -204,13 +225,59 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
             ),
         ],
       ),
-      const SizedBox(height: 24),
+      if (!account.needsReconnect && account.selectedCourseIds.isEmpty) ...[
+        const SizedBox(height: 12),
+        const Text(
+          'Select at least one course to import assignments and quizzes.',
+        ),
+      ],
+      if (syncSummary != null) ...[
+        const SizedBox(height: 16),
+        Text(_syncSummaryMessage(syncSummary)),
+        if (syncSummary.partialCourseCount > 0) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Some coursework tools were unavailable for ${syncSummary.partialCourseCount} ${syncSummary.partialCourseCount == 1 ? 'course' : 'courses'}.',
+          ),
+        ],
+      ],
+      const SizedBox(height: 16),
+      SwitchListTile(
+        key: const Key('brightspace-auto-sync'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Auto-sync coursework'),
+        subtitle: const Text(
+          'Sync automatically when saving courses, opening the app, and periodically in the background.',
+        ),
+        value: account.autoSyncEnabled,
+        onChanged: busy
+            ? null
+            : (value) => ref
+                  .read(brightspaceActionsProvider.notifier)
+                  .setAutoSyncEnabled(value),
+      ),
+      const SizedBox(height: 16),
       TextButton(
         onPressed: busy ? null : _disconnect,
         child: const Text('Disconnect Brightspace'),
       ),
     ],
   );
+
+  String _syncSummaryMessage(BrightspaceSyncSummary summary) {
+    if (summary.importedCount == 0 && summary.updatedCount == 0) {
+      return 'Coursework is up to date.';
+    }
+    String count(int n, String noun) => '$n ${n == 1 ? noun : '${noun}s'}';
+    final parts = <String>[
+      if (summary.importedCount > 0)
+        'imported ${count(summary.importedCount, 'task')}',
+      if (summary.updatedCount > 0)
+        'updated ${count(summary.updatedCount, 'task')}',
+    ];
+    final joined = parts.join(' and ');
+    return 'Sync complete: $joined.';
+  }
 
   Future<void> _disconnect() async {
     final confirmed = await showDialog<bool>(

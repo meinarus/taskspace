@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../domain/models/brightspace_coursework.dart';
 import '../../domain/models/planner_task.dart';
 import '../database/app_database.dart';
 import 'task_repository.dart';
@@ -114,6 +115,113 @@ class DriftTaskRepository implements TaskRepository {
     }
   }
 
+  @override
+  Future<({int imported, int updated, int unchanged})>
+  syncBrightspaceCoursework(
+    String origin,
+    List<BrightspaceCourseworkItem> items,
+    DateTime syncedAt,
+  ) {
+    return _database.transaction(() async {
+      final subjectRows = await _database.select(_database.subjects).get();
+      final subjectsByName = <String, int>{
+        for (final row in subjectRows) row.name.trim().toLowerCase(): row.id,
+      };
+      final existingRows =
+          await (_database.select(_database.tasks)..where(
+                (task) =>
+                    task.brightspaceOrigin.equals(origin) &
+                    task.brightspaceCourseId.isNotNull() &
+                    task.brightspaceItemKind.isNotNull() &
+                    task.brightspaceItemId.isNotNull(),
+              ))
+              .get();
+      final existingByKey = <(String, BrightspaceItemKind, String), TaskRecord>{
+        for (final row in existingRows)
+          (
+            row.brightspaceCourseId!,
+            row.brightspaceItemKind!,
+            row.brightspaceItemId!,
+          ): row,
+      };
+
+      final seenKeys = <(String, BrightspaceItemKind, String)>{};
+      var imported = 0;
+      var updated = 0;
+      var unchanged = 0;
+
+      for (final item in items) {
+        final title = item.title.trim();
+        if (title.isEmpty) continue;
+        final key = (item.courseId, item.kind, item.itemId);
+        if (!seenKeys.add(key)) continue;
+
+        final courseName = item.courseName.trim();
+        int? courseSubjectId;
+        if (courseName.isNotEmpty) {
+          final normalizedCourse = courseName.toLowerCase();
+          courseSubjectId =
+              subjectsByName[normalizedCourse] ??
+              await _database
+                  .into(_database.subjects)
+                  .insert(SubjectsCompanion.insert(name: courseName));
+          subjectsByName[normalizedCourse] = courseSubjectId;
+        }
+
+        final notes = item.notes.trim();
+        final dueAt = item.dueAt?.toLocal();
+        final existing = existingByKey[key];
+        if (existing == null) {
+          await _database
+              .into(_database.tasks)
+              .insert(
+                TasksCompanion.insert(
+                  title: title,
+                  notes: Value(notes),
+                  dueAt: Value(dueAt),
+                  priority: TaskPriority.medium,
+                  createdAt: syncedAt,
+                  updatedAt: syncedAt,
+                  subjectId: Value(courseSubjectId),
+                  brightspaceOrigin: Value(origin),
+                  brightspaceCourseId: Value(item.courseId),
+                  brightspaceItemKind: Value(item.kind),
+                  brightspaceItemId: Value(item.itemId),
+                  brightspaceSyncedAt: Value(syncedAt),
+                ),
+              );
+          imported++;
+        } else {
+          final nextSubjectId = existing.subjectId ?? courseSubjectId;
+          final changed =
+              existing.title != title ||
+              existing.notes != notes ||
+              existing.dueAt != dueAt ||
+              existing.subjectId != nextSubjectId;
+          await (_database.update(
+            _database.tasks,
+          )..where((task) => task.id.equals(existing.id))).write(
+            TasksCompanion(
+              title: Value(title),
+              notes: Value(notes),
+              dueAt: Value(dueAt),
+              subjectId: Value(nextSubjectId),
+              updatedAt: Value(changed ? syncedAt : existing.updatedAt),
+              brightspaceSyncedAt: Value(syncedAt),
+            ),
+          );
+          if (changed) {
+            updated++;
+          } else {
+            unchanged++;
+          }
+        }
+      }
+
+      return (imported: imported, updated: updated, unchanged: unchanged);
+    });
+  }
+
   Future<void> _writeLabels(int taskId, List<int> labelIds) async {
     await (_database.delete(
       _database.taskLabels,
@@ -158,5 +266,10 @@ class DriftTaskRepository implements TaskRepository {
     subjectId: row.subjectId,
     folderId: row.folderId,
     labelIds: List.unmodifiable(labels),
+    brightspaceOrigin: row.brightspaceOrigin,
+    brightspaceCourseId: row.brightspaceCourseId,
+    brightspaceItemKind: row.brightspaceItemKind,
+    brightspaceItemId: row.brightspaceItemId,
+    brightspaceSyncedAt: row.brightspaceSyncedAt,
   );
 }

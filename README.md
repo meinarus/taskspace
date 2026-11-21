@@ -8,13 +8,12 @@ Task management is available: create, view, edit, delete, and complete tasks wit
 
 Tasks can have one subject, one folder, and multiple labels. Open **Organize tasks** to manage these groups and browse their tasks. Deleting a group keeps its tasks and removes the assignment.
 
-Open **Brightspace** from the task list to connect your school account and choose courses. **Manage courses** lets you change the selection anytime. Courses do not need to be pinned in Brightspace.
+Open **Brightspace** from the task list to connect your school account, choose courses, and tap **Sync coursework** to import supported assignments and quizzes. Re-syncing updates existing imported tasks without creating duplicates. **Manage courses** lets you change the selection anytime. Courses do not need to be pinned in Brightspace.
 
 The interface supports light and dark themes. The app creates and upgrades its SQLite database automatically.
 
 ## Planned features
 
-- Brightspace assignment and quiz imports, with synchronization that avoids duplicate entries.
 - Weekly class schedules, a daily overview, and planner views.
 - Task and class reminders, recurring tasks, search, and filtering.
 - Separate Android home-screen widgets for tasks and classes.
@@ -71,6 +70,8 @@ Use **All**, **Pinned**, or a semester tab to browse your courses. Pinned appear
 The **Select all** checkbox applies to courses matching the current tab and search. A dash means some are selected; a check means all are selected. Tap the checked box to clear that group. Courses outside those results keep their selection. Tap **Save courses** to keep your changes.
 
 Taskspace saves the session securely on the device. It does not store your school password. If Brightspace expires the session, use **Reconnect Brightspace** to sign in again. Your course choices stay saved, and you can still manage the saved selection offline.
+
+Tap **Sync coursework** anytime or leave **Auto-sync coursework** enabled after selecting at least one course to import active assignments and quizzes as tasks linked to a matching subject. When auto-sync is enabled, Taskspace syncs automatically after saving courses, when opening or resuming the app (throttled to every 15 minutes), and periodically in the background on Android when connected. Subsequent syncs update changed titles, instructions, and deadlines on existing imported tasks without duplicating them, while preserving your local completion status, priority, folder, and labels.
 
 Disconnecting removes the saved connection and course choices from Taskspace. It keeps your tasks and does not sign you out on other devices. Android automatic backup and device transfer are disabled to keep the saved session on this device.
 

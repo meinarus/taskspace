@@ -1,3 +1,4 @@
+import '../../domain/models/brightspace_coursework.dart';
 import '../../domain/models/planner_task.dart';
 
 abstract class TaskRepository {
@@ -7,4 +8,10 @@ abstract class TaskRepository {
   Future<void> updateTask(int id, TaskDraft draft);
   Future<void> deleteTask(int id);
   Future<void> setCompleted(int id, bool completed);
+  Future<({int imported, int updated, int unchanged})>
+  syncBrightspaceCoursework(
+    String origin,
+    List<BrightspaceCourseworkItem> items,
+    DateTime syncedAt,
+  );
 }

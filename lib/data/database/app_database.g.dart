@@ -513,6 +513,64 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
       'REFERENCES folders (id) ON DELETE SET NULL',
     ),
   );
+  static const VerificationMeta _brightspaceOriginMeta = const VerificationMeta(
+    'brightspaceOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> brightspaceOrigin =
+      GeneratedColumn<String>(
+        'brightspace_origin',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _brightspaceCourseIdMeta =
+      const VerificationMeta('brightspaceCourseId');
+  @override
+  late final GeneratedColumn<String> brightspaceCourseId =
+      GeneratedColumn<String>(
+        'brightspace_course_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  @override
+  late final GeneratedColumnWithTypeConverter<BrightspaceItemKind?, int>
+  brightspaceItemKind =
+      GeneratedColumn<int>(
+        'brightspace_item_kind',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      ).withConverter<BrightspaceItemKind?>(
+        $TasksTable.$converterbrightspaceItemKindn,
+      );
+  static const VerificationMeta _brightspaceItemIdMeta = const VerificationMeta(
+    'brightspaceItemId',
+  );
+  @override
+  late final GeneratedColumn<String> brightspaceItemId =
+      GeneratedColumn<String>(
+        'brightspace_item_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _brightspaceSyncedAtMeta =
+      const VerificationMeta('brightspaceSyncedAt');
+  @override
+  late final GeneratedColumn<DateTime> brightspaceSyncedAt =
+      GeneratedColumn<DateTime>(
+        'brightspace_synced_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -526,6 +584,11 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
     completedAt,
     subjectId,
     folderId,
+    brightspaceOrigin,
+    brightspaceCourseId,
+    brightspaceItemKind,
+    brightspaceItemId,
+    brightspaceSyncedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -608,6 +671,42 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
         folderId.isAcceptableOrUnknown(data['folder_id']!, _folderIdMeta),
       );
     }
+    if (data.containsKey('brightspace_origin')) {
+      context.handle(
+        _brightspaceOriginMeta,
+        brightspaceOrigin.isAcceptableOrUnknown(
+          data['brightspace_origin']!,
+          _brightspaceOriginMeta,
+        ),
+      );
+    }
+    if (data.containsKey('brightspace_course_id')) {
+      context.handle(
+        _brightspaceCourseIdMeta,
+        brightspaceCourseId.isAcceptableOrUnknown(
+          data['brightspace_course_id']!,
+          _brightspaceCourseIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('brightspace_item_id')) {
+      context.handle(
+        _brightspaceItemIdMeta,
+        brightspaceItemId.isAcceptableOrUnknown(
+          data['brightspace_item_id']!,
+          _brightspaceItemIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('brightspace_synced_at')) {
+      context.handle(
+        _brightspaceSyncedAtMeta,
+        brightspaceSyncedAt.isAcceptableOrUnknown(
+          data['brightspace_synced_at']!,
+          _brightspaceSyncedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -663,6 +762,28 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
         DriftSqlType.int,
         data['${effectivePrefix}folder_id'],
       ),
+      brightspaceOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}brightspace_origin'],
+      ),
+      brightspaceCourseId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}brightspace_course_id'],
+      ),
+      brightspaceItemKind: $TasksTable.$converterbrightspaceItemKindn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}brightspace_item_kind'],
+        ),
+      ),
+      brightspaceItemId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}brightspace_item_id'],
+      ),
+      brightspaceSyncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}brightspace_synced_at'],
+      ),
     );
   }
 
@@ -673,6 +794,14 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
 
   static JsonTypeConverter2<TaskPriority, int, int> $converterpriority =
       const EnumIndexConverter<TaskPriority>(TaskPriority.values);
+  static JsonTypeConverter2<BrightspaceItemKind, int, int>
+  $converterbrightspaceItemKind = const EnumIndexConverter<BrightspaceItemKind>(
+    BrightspaceItemKind.values,
+  );
+  static JsonTypeConverter2<BrightspaceItemKind?, int?, int?>
+  $converterbrightspaceItemKindn = JsonTypeConverter2.asNullable(
+    $converterbrightspaceItemKind,
+  );
 }
 
 class TaskRecord extends DataClass implements Insertable<TaskRecord> {
@@ -687,6 +816,11 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
   final DateTime? completedAt;
   final int? subjectId;
   final int? folderId;
+  final String? brightspaceOrigin;
+  final String? brightspaceCourseId;
+  final BrightspaceItemKind? brightspaceItemKind;
+  final String? brightspaceItemId;
+  final DateTime? brightspaceSyncedAt;
   const TaskRecord({
     required this.id,
     required this.title,
@@ -699,6 +833,11 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     this.completedAt,
     this.subjectId,
     this.folderId,
+    this.brightspaceOrigin,
+    this.brightspaceCourseId,
+    this.brightspaceItemKind,
+    this.brightspaceItemId,
+    this.brightspaceSyncedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -726,6 +865,23 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     if (!nullToAbsent || folderId != null) {
       map['folder_id'] = Variable<int>(folderId);
     }
+    if (!nullToAbsent || brightspaceOrigin != null) {
+      map['brightspace_origin'] = Variable<String>(brightspaceOrigin);
+    }
+    if (!nullToAbsent || brightspaceCourseId != null) {
+      map['brightspace_course_id'] = Variable<String>(brightspaceCourseId);
+    }
+    if (!nullToAbsent || brightspaceItemKind != null) {
+      map['brightspace_item_kind'] = Variable<int>(
+        $TasksTable.$converterbrightspaceItemKindn.toSql(brightspaceItemKind),
+      );
+    }
+    if (!nullToAbsent || brightspaceItemId != null) {
+      map['brightspace_item_id'] = Variable<String>(brightspaceItemId);
+    }
+    if (!nullToAbsent || brightspaceSyncedAt != null) {
+      map['brightspace_synced_at'] = Variable<DateTime>(brightspaceSyncedAt);
+    }
     return map;
   }
 
@@ -750,6 +906,21 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       folderId: folderId == null && nullToAbsent
           ? const Value.absent()
           : Value(folderId),
+      brightspaceOrigin: brightspaceOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(brightspaceOrigin),
+      brightspaceCourseId: brightspaceCourseId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(brightspaceCourseId),
+      brightspaceItemKind: brightspaceItemKind == null && nullToAbsent
+          ? const Value.absent()
+          : Value(brightspaceItemKind),
+      brightspaceItemId: brightspaceItemId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(brightspaceItemId),
+      brightspaceSyncedAt: brightspaceSyncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(brightspaceSyncedAt),
     );
   }
 
@@ -772,6 +943,21 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       completedAt: serializer.fromJson<DateTime?>(json['completedAt']),
       subjectId: serializer.fromJson<int?>(json['subjectId']),
       folderId: serializer.fromJson<int?>(json['folderId']),
+      brightspaceOrigin: serializer.fromJson<String?>(
+        json['brightspaceOrigin'],
+      ),
+      brightspaceCourseId: serializer.fromJson<String?>(
+        json['brightspaceCourseId'],
+      ),
+      brightspaceItemKind: $TasksTable.$converterbrightspaceItemKindn.fromJson(
+        serializer.fromJson<int?>(json['brightspaceItemKind']),
+      ),
+      brightspaceItemId: serializer.fromJson<String?>(
+        json['brightspaceItemId'],
+      ),
+      brightspaceSyncedAt: serializer.fromJson<DateTime?>(
+        json['brightspaceSyncedAt'],
+      ),
     );
   }
   @override
@@ -791,6 +977,13 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       'completedAt': serializer.toJson<DateTime?>(completedAt),
       'subjectId': serializer.toJson<int?>(subjectId),
       'folderId': serializer.toJson<int?>(folderId),
+      'brightspaceOrigin': serializer.toJson<String?>(brightspaceOrigin),
+      'brightspaceCourseId': serializer.toJson<String?>(brightspaceCourseId),
+      'brightspaceItemKind': serializer.toJson<int?>(
+        $TasksTable.$converterbrightspaceItemKindn.toJson(brightspaceItemKind),
+      ),
+      'brightspaceItemId': serializer.toJson<String?>(brightspaceItemId),
+      'brightspaceSyncedAt': serializer.toJson<DateTime?>(brightspaceSyncedAt),
     };
   }
 
@@ -806,6 +999,11 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     Value<DateTime?> completedAt = const Value.absent(),
     Value<int?> subjectId = const Value.absent(),
     Value<int?> folderId = const Value.absent(),
+    Value<String?> brightspaceOrigin = const Value.absent(),
+    Value<String?> brightspaceCourseId = const Value.absent(),
+    Value<BrightspaceItemKind?> brightspaceItemKind = const Value.absent(),
+    Value<String?> brightspaceItemId = const Value.absent(),
+    Value<DateTime?> brightspaceSyncedAt = const Value.absent(),
   }) => TaskRecord(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -818,6 +1016,21 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     completedAt: completedAt.present ? completedAt.value : this.completedAt,
     subjectId: subjectId.present ? subjectId.value : this.subjectId,
     folderId: folderId.present ? folderId.value : this.folderId,
+    brightspaceOrigin: brightspaceOrigin.present
+        ? brightspaceOrigin.value
+        : this.brightspaceOrigin,
+    brightspaceCourseId: brightspaceCourseId.present
+        ? brightspaceCourseId.value
+        : this.brightspaceCourseId,
+    brightspaceItemKind: brightspaceItemKind.present
+        ? brightspaceItemKind.value
+        : this.brightspaceItemKind,
+    brightspaceItemId: brightspaceItemId.present
+        ? brightspaceItemId.value
+        : this.brightspaceItemId,
+    brightspaceSyncedAt: brightspaceSyncedAt.present
+        ? brightspaceSyncedAt.value
+        : this.brightspaceSyncedAt,
   );
   TaskRecord copyWithCompanion(TasksCompanion data) {
     return TaskRecord(
@@ -836,6 +1049,21 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
           : this.completedAt,
       subjectId: data.subjectId.present ? data.subjectId.value : this.subjectId,
       folderId: data.folderId.present ? data.folderId.value : this.folderId,
+      brightspaceOrigin: data.brightspaceOrigin.present
+          ? data.brightspaceOrigin.value
+          : this.brightspaceOrigin,
+      brightspaceCourseId: data.brightspaceCourseId.present
+          ? data.brightspaceCourseId.value
+          : this.brightspaceCourseId,
+      brightspaceItemKind: data.brightspaceItemKind.present
+          ? data.brightspaceItemKind.value
+          : this.brightspaceItemKind,
+      brightspaceItemId: data.brightspaceItemId.present
+          ? data.brightspaceItemId.value
+          : this.brightspaceItemId,
+      brightspaceSyncedAt: data.brightspaceSyncedAt.present
+          ? data.brightspaceSyncedAt.value
+          : this.brightspaceSyncedAt,
     );
   }
 
@@ -852,7 +1080,12 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
           ..write('updatedAt: $updatedAt, ')
           ..write('completedAt: $completedAt, ')
           ..write('subjectId: $subjectId, ')
-          ..write('folderId: $folderId')
+          ..write('folderId: $folderId, ')
+          ..write('brightspaceOrigin: $brightspaceOrigin, ')
+          ..write('brightspaceCourseId: $brightspaceCourseId, ')
+          ..write('brightspaceItemKind: $brightspaceItemKind, ')
+          ..write('brightspaceItemId: $brightspaceItemId, ')
+          ..write('brightspaceSyncedAt: $brightspaceSyncedAt')
           ..write(')'))
         .toString();
   }
@@ -870,6 +1103,11 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     completedAt,
     subjectId,
     folderId,
+    brightspaceOrigin,
+    brightspaceCourseId,
+    brightspaceItemKind,
+    brightspaceItemId,
+    brightspaceSyncedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -885,7 +1123,12 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
           other.updatedAt == this.updatedAt &&
           other.completedAt == this.completedAt &&
           other.subjectId == this.subjectId &&
-          other.folderId == this.folderId);
+          other.folderId == this.folderId &&
+          other.brightspaceOrigin == this.brightspaceOrigin &&
+          other.brightspaceCourseId == this.brightspaceCourseId &&
+          other.brightspaceItemKind == this.brightspaceItemKind &&
+          other.brightspaceItemId == this.brightspaceItemId &&
+          other.brightspaceSyncedAt == this.brightspaceSyncedAt);
 }
 
 class TasksCompanion extends UpdateCompanion<TaskRecord> {
@@ -900,6 +1143,11 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
   final Value<DateTime?> completedAt;
   final Value<int?> subjectId;
   final Value<int?> folderId;
+  final Value<String?> brightspaceOrigin;
+  final Value<String?> brightspaceCourseId;
+  final Value<BrightspaceItemKind?> brightspaceItemKind;
+  final Value<String?> brightspaceItemId;
+  final Value<DateTime?> brightspaceSyncedAt;
   const TasksCompanion({
     this.id = const Value.absent(),
     this.title = const Value.absent(),
@@ -912,6 +1160,11 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     this.completedAt = const Value.absent(),
     this.subjectId = const Value.absent(),
     this.folderId = const Value.absent(),
+    this.brightspaceOrigin = const Value.absent(),
+    this.brightspaceCourseId = const Value.absent(),
+    this.brightspaceItemKind = const Value.absent(),
+    this.brightspaceItemId = const Value.absent(),
+    this.brightspaceSyncedAt = const Value.absent(),
   });
   TasksCompanion.insert({
     this.id = const Value.absent(),
@@ -925,6 +1178,11 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     this.completedAt = const Value.absent(),
     this.subjectId = const Value.absent(),
     this.folderId = const Value.absent(),
+    this.brightspaceOrigin = const Value.absent(),
+    this.brightspaceCourseId = const Value.absent(),
+    this.brightspaceItemKind = const Value.absent(),
+    this.brightspaceItemId = const Value.absent(),
+    this.brightspaceSyncedAt = const Value.absent(),
   }) : title = Value(title),
        priority = Value(priority),
        createdAt = Value(createdAt),
@@ -941,6 +1199,11 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     Expression<DateTime>? completedAt,
     Expression<int>? subjectId,
     Expression<int>? folderId,
+    Expression<String>? brightspaceOrigin,
+    Expression<String>? brightspaceCourseId,
+    Expression<int>? brightspaceItemKind,
+    Expression<String>? brightspaceItemId,
+    Expression<DateTime>? brightspaceSyncedAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -954,6 +1217,14 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
       if (completedAt != null) 'completed_at': completedAt,
       if (subjectId != null) 'subject_id': subjectId,
       if (folderId != null) 'folder_id': folderId,
+      if (brightspaceOrigin != null) 'brightspace_origin': brightspaceOrigin,
+      if (brightspaceCourseId != null)
+        'brightspace_course_id': brightspaceCourseId,
+      if (brightspaceItemKind != null)
+        'brightspace_item_kind': brightspaceItemKind,
+      if (brightspaceItemId != null) 'brightspace_item_id': brightspaceItemId,
+      if (brightspaceSyncedAt != null)
+        'brightspace_synced_at': brightspaceSyncedAt,
     });
   }
 
@@ -969,6 +1240,11 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     Value<DateTime?>? completedAt,
     Value<int?>? subjectId,
     Value<int?>? folderId,
+    Value<String?>? brightspaceOrigin,
+    Value<String?>? brightspaceCourseId,
+    Value<BrightspaceItemKind?>? brightspaceItemKind,
+    Value<String?>? brightspaceItemId,
+    Value<DateTime?>? brightspaceSyncedAt,
   }) {
     return TasksCompanion(
       id: id ?? this.id,
@@ -982,6 +1258,11 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
       completedAt: completedAt ?? this.completedAt,
       subjectId: subjectId ?? this.subjectId,
       folderId: folderId ?? this.folderId,
+      brightspaceOrigin: brightspaceOrigin ?? this.brightspaceOrigin,
+      brightspaceCourseId: brightspaceCourseId ?? this.brightspaceCourseId,
+      brightspaceItemKind: brightspaceItemKind ?? this.brightspaceItemKind,
+      brightspaceItemId: brightspaceItemId ?? this.brightspaceItemId,
+      brightspaceSyncedAt: brightspaceSyncedAt ?? this.brightspaceSyncedAt,
     );
   }
 
@@ -1023,6 +1304,29 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     if (folderId.present) {
       map['folder_id'] = Variable<int>(folderId.value);
     }
+    if (brightspaceOrigin.present) {
+      map['brightspace_origin'] = Variable<String>(brightspaceOrigin.value);
+    }
+    if (brightspaceCourseId.present) {
+      map['brightspace_course_id'] = Variable<String>(
+        brightspaceCourseId.value,
+      );
+    }
+    if (brightspaceItemKind.present) {
+      map['brightspace_item_kind'] = Variable<int>(
+        $TasksTable.$converterbrightspaceItemKindn.toSql(
+          brightspaceItemKind.value,
+        ),
+      );
+    }
+    if (brightspaceItemId.present) {
+      map['brightspace_item_id'] = Variable<String>(brightspaceItemId.value);
+    }
+    if (brightspaceSyncedAt.present) {
+      map['brightspace_synced_at'] = Variable<DateTime>(
+        brightspaceSyncedAt.value,
+      );
+    }
     return map;
   }
 
@@ -1039,7 +1343,12 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
           ..write('updatedAt: $updatedAt, ')
           ..write('completedAt: $completedAt, ')
           ..write('subjectId: $subjectId, ')
-          ..write('folderId: $folderId')
+          ..write('folderId: $folderId, ')
+          ..write('brightspaceOrigin: $brightspaceOrigin, ')
+          ..write('brightspaceCourseId: $brightspaceCourseId, ')
+          ..write('brightspaceItemKind: $brightspaceItemKind, ')
+          ..write('brightspaceItemId: $brightspaceItemId, ')
+          ..write('brightspaceSyncedAt: $brightspaceSyncedAt')
           ..write(')'))
         .toString();
   }
@@ -1965,6 +2274,11 @@ typedef $$TasksTableCreateCompanionBuilder = TasksCompanion Function({
   Value<DateTime?> completedAt,
   Value<int?> subjectId,
   Value<int?> folderId,
+  Value<String?> brightspaceOrigin,
+  Value<String?> brightspaceCourseId,
+  Value<BrightspaceItemKind?> brightspaceItemKind,
+  Value<String?> brightspaceItemId,
+  Value<DateTime?> brightspaceSyncedAt,
 });
 typedef $$TasksTableUpdateCompanionBuilder = TasksCompanion Function({
   Value<int> id,
@@ -1978,6 +2292,11 @@ typedef $$TasksTableUpdateCompanionBuilder = TasksCompanion Function({
   Value<DateTime?> completedAt,
   Value<int?> subjectId,
   Value<int?> folderId,
+  Value<String?> brightspaceOrigin,
+  Value<String?> brightspaceCourseId,
+  Value<BrightspaceItemKind?> brightspaceItemKind,
+  Value<String?> brightspaceItemId,
+  Value<DateTime?> brightspaceSyncedAt,
 });
 
 final class $$TasksTableReferences
@@ -2088,6 +2407,32 @@ class $$TasksTableFilterComposer extends Composer<_$AppDatabase, $TasksTable> {
 
   ColumnFilters<DateTime> get completedAt => $composableBuilder(
     column: $table.completedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get brightspaceOrigin => $composableBuilder(
+    column: $table.brightspaceOrigin,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get brightspaceCourseId => $composableBuilder(
+    column: $table.brightspaceCourseId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<BrightspaceItemKind?, BrightspaceItemKind, int>
+  get brightspaceItemKind => $composableBuilder(
+    column: $table.brightspaceItemKind,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<String> get brightspaceItemId => $composableBuilder(
+    column: $table.brightspaceItemId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get brightspaceSyncedAt => $composableBuilder(
+    column: $table.brightspaceSyncedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2217,6 +2562,31 @@ class $$TasksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get brightspaceOrigin => $composableBuilder(
+    column: $table.brightspaceOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get brightspaceCourseId => $composableBuilder(
+    column: $table.brightspaceCourseId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get brightspaceItemKind => $composableBuilder(
+    column: $table.brightspaceItemKind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get brightspaceItemId => $composableBuilder(
+    column: $table.brightspaceItemId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get brightspaceSyncedAt => $composableBuilder(
+    column: $table.brightspaceSyncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SubjectsTableOrderingComposer get subjectId {
     final $$SubjectsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -2301,6 +2671,32 @@ class $$TasksTableAnnotationComposer
 
   GeneratedColumn<DateTime> get completedAt => $composableBuilder(
     column: $table.completedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get brightspaceOrigin => $composableBuilder(
+    column: $table.brightspaceOrigin,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get brightspaceCourseId => $composableBuilder(
+    column: $table.brightspaceCourseId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<BrightspaceItemKind?, int>
+  get brightspaceItemKind => $composableBuilder(
+    column: $table.brightspaceItemKind,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get brightspaceItemId => $composableBuilder(
+    column: $table.brightspaceItemId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get brightspaceSyncedAt => $composableBuilder(
+    column: $table.brightspaceSyncedAt,
     builder: (column) => column,
   );
 
@@ -2419,6 +2815,12 @@ class $$TasksTableTableManager
                 Value<DateTime?> completedAt = const Value.absent(),
                 Value<int?> subjectId = const Value.absent(),
                 Value<int?> folderId = const Value.absent(),
+                Value<String?> brightspaceOrigin = const Value.absent(),
+                Value<String?> brightspaceCourseId = const Value.absent(),
+                Value<BrightspaceItemKind?> brightspaceItemKind =
+                    const Value.absent(),
+                Value<String?> brightspaceItemId = const Value.absent(),
+                Value<DateTime?> brightspaceSyncedAt = const Value.absent(),
               }) => TasksCompanion(
                 id: id,
                 title: title,
@@ -2431,6 +2833,11 @@ class $$TasksTableTableManager
                 completedAt: completedAt,
                 subjectId: subjectId,
                 folderId: folderId,
+                brightspaceOrigin: brightspaceOrigin,
+                brightspaceCourseId: brightspaceCourseId,
+                brightspaceItemKind: brightspaceItemKind,
+                brightspaceItemId: brightspaceItemId,
+                brightspaceSyncedAt: brightspaceSyncedAt,
               ),
           createCompanionCallback:
               ({
@@ -2445,6 +2852,12 @@ class $$TasksTableTableManager
                 Value<DateTime?> completedAt = const Value.absent(),
                 Value<int?> subjectId = const Value.absent(),
                 Value<int?> folderId = const Value.absent(),
+                Value<String?> brightspaceOrigin = const Value.absent(),
+                Value<String?> brightspaceCourseId = const Value.absent(),
+                Value<BrightspaceItemKind?> brightspaceItemKind =
+                    const Value.absent(),
+                Value<String?> brightspaceItemId = const Value.absent(),
+                Value<DateTime?> brightspaceSyncedAt = const Value.absent(),
               }) => TasksCompanion.insert(
                 id: id,
                 title: title,
@@ -2457,6 +2870,11 @@ class $$TasksTableTableManager
                 completedAt: completedAt,
                 subjectId: subjectId,
                 folderId: folderId,
+                brightspaceOrigin: brightspaceOrigin,
+                brightspaceCourseId: brightspaceCourseId,
+                brightspaceItemKind: brightspaceItemKind,
+                brightspaceItemId: brightspaceItemId,
+                brightspaceSyncedAt: brightspaceSyncedAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(
