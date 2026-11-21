@@ -59,12 +59,27 @@ class TaskLabels extends Table {
   Set<Column<Object>> get primaryKey => {taskId, labelId};
 }
 
-@DriftDatabase(tables: [Tasks, Subjects, Folders, Labels, TaskLabels])
+@DataClassName('ClassScheduleRecord')
+class ClassSchedules extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get subjectId =>
+      integer().references(Subjects, #id, onDelete: KeyAction.cascade)();
+  IntColumn get dayOfWeek => integer()();
+  IntColumn get startMinutes => integer()();
+  IntColumn get endMinutes => integer()();
+  TextColumn get location => text().withDefault(const Constant(''))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+}
+
+@DriftDatabase(
+  tables: [Tasks, Subjects, Folders, Labels, TaskLabels, ClassSchedules],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -89,6 +104,9 @@ class AppDatabase extends _$AppDatabase {
           await migrator.addColumn(tasks, tasks.brightspaceItemId);
           await migrator.addColumn(tasks, tasks.brightspaceSyncedAt);
           await _createBrightspaceIndex();
+        }
+        if (from < 4) {
+          await migrator.createTable(classSchedules);
         }
       });
     },
