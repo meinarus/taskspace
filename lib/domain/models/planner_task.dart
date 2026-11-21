@@ -1,3 +1,5 @@
+import 'brightspace_coursework.dart';
+
 enum TaskPriority {
   low('Low'),
   medium('Medium'),
@@ -47,6 +49,11 @@ class PlannerTask {
     this.subjectId,
     this.folderId,
     this.labelIds = const [],
+    this.brightspaceOrigin,
+    this.brightspaceCourseId,
+    this.brightspaceItemKind,
+    this.brightspaceItemId,
+    this.brightspaceSyncedAt,
   });
 
   final int id;
@@ -61,4 +68,15 @@ class PlannerTask {
   final int? subjectId;
   final int? folderId;
   final List<int> labelIds;
+  final String? brightspaceOrigin;
+  final String? brightspaceCourseId;
+  final BrightspaceItemKind? brightspaceItemKind;
+  final String? brightspaceItemId;
+  final DateTime? brightspaceSyncedAt;
+
+  bool get isBrightspaceImported =>
+      brightspaceOrigin != null &&
+      brightspaceCourseId != null &&
+      brightspaceItemKind != null &&
+      brightspaceItemId != null;
 }

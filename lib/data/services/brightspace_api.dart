@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../../domain/models/brightspace_account.dart';
+import '../../domain/models/brightspace_coursework.dart';
 
 class BrightspaceCredentials {
   BrightspaceCredentials(Map<String, String> cookies)
@@ -159,6 +160,208 @@ class BrightspaceApi {
     } on FormatException {
       throw const BrightspaceException(BrightspaceFailure.invalidResponse);
     }
+  }
+
+  Future<BrightspaceCourseworkResult> loadCoursework(
+    String origin,
+    String leVersion,
+    BrightspaceCredentials credentials,
+    List<BrightspaceCourse> courses,
+  ) async {
+    if (!credentials.isComplete) {
+      throw const BrightspaceException(BrightspaceFailure.expired);
+    }
+    if (!RegExp(r'^\d+\.\d+$').hasMatch(leVersion)) _invalid();
+    try {
+      final rootUri = brightspaceOrigin(origin);
+      final root = rootUri.origin;
+      final items = <BrightspaceCourseworkItem>[];
+      final partialCourseIds = <String>{};
+      for (final course in courses) {
+        final dropboxUnavailable = await _loadAssignments(
+          root,
+          leVersion,
+          credentials,
+          course,
+          items,
+        );
+        final quizzesUnavailable = await _loadQuizzes(
+          rootUri,
+          leVersion,
+          credentials,
+          course,
+          items,
+        );
+        if (dropboxUnavailable || quizzesUnavailable) {
+          partialCourseIds.add(course.id);
+        }
+      }
+      return BrightspaceCourseworkResult(
+        origin: root,
+        items: items,
+        partialCourseIds: partialCourseIds,
+      );
+    } on BrightspaceException {
+      rethrow;
+    } on DioException {
+      // Do not expose Dio's request options, which contain the session header.
+      throw const BrightspaceException(BrightspaceFailure.network);
+    } on FormatException {
+      throw const BrightspaceException(BrightspaceFailure.invalidResponse);
+    }
+  }
+
+  Future<bool> _loadAssignments(
+    String root,
+    String leVersion,
+    BrightspaceCredentials credentials,
+    BrightspaceCourse course,
+    List<BrightspaceCourseworkItem> out,
+  ) async {
+    final data = await _get(
+      root,
+      '/d2l/api/le/$leVersion/${course.id}/dropbox/folders/',
+      credentials,
+      allowUnavailable: true,
+    );
+    if (data == null) return true;
+    if (data is! List) _invalid();
+    for (final entry in data) {
+      if (entry is! Map) _invalid();
+      if (entry['IsHidden'] == true) continue;
+      final id = _id(entry['Id']);
+      final name = entry['Name'];
+      if (id == null || name is! String || name.trim().isEmpty) _invalid();
+      out.add(
+        BrightspaceCourseworkItem(
+          courseId: course.id,
+          courseName: course.name,
+          itemId: id,
+          kind: BrightspaceItemKind.assignment,
+          title: name.trim(),
+          notes: _richText(
+            entry['Instructions'] ?? entry['CustomInstructions'],
+          ),
+          dueAt: _parseDate(entry['DueDate']),
+        ),
+      );
+    }
+    return false;
+  }
+
+  Future<bool> _loadQuizzes(
+    Uri rootUri,
+    String leVersion,
+    BrightspaceCredentials credentials,
+    BrightspaceCourse course,
+    List<BrightspaceCourseworkItem> out,
+  ) async {
+    var path = '/d2l/api/le/$leVersion/${course.id}/quizzes/';
+    Map<String, String>? query;
+    final visited = <String>{path};
+    while (true) {
+      final page = await _get(
+        rootUri.origin,
+        path,
+        credentials,
+        query: query,
+        allowUnavailable: true,
+      );
+      if (page == null) return true;
+      final List<dynamic> objects;
+      final Object? next;
+      if (page is List) {
+        objects = page;
+        next = null;
+      } else if (page is Map && page['Objects'] is List) {
+        objects = page['Objects'] as List;
+        next = page['Next'];
+      } else {
+        _invalid();
+      }
+      for (final entry in objects) {
+        if (entry is! Map) _invalid();
+        if (entry['IsActive'] == false) continue;
+        final id = _id(entry['QuizId'] ?? entry['Id']);
+        final name = entry['Name'];
+        if (id == null || name is! String || name.trim().isEmpty) _invalid();
+        out.add(
+          BrightspaceCourseworkItem(
+            courseId: course.id,
+            courseName: course.name,
+            itemId: id,
+            kind: BrightspaceItemKind.quiz,
+            title: name.trim(),
+            notes: _quizDescription(entry['Description']),
+            dueAt: _parseDate(entry['DueDate']),
+          ),
+        );
+      }
+      if (next == null) break;
+      if (next is! String) _invalid();
+      final trimmedNext = next.trim();
+      if (trimmedNext.isEmpty) break;
+      final nextUri = Uri.tryParse(trimmedNext);
+      if (nextUri == null) _invalid();
+      if (nextUri.hasScheme || nextUri.hasAuthority) {
+        if (nextUri.scheme != 'https' ||
+            nextUri.host.toLowerCase() != rootUri.host ||
+            (nextUri.hasPort && nextUri.port != 443)) {
+          _invalid();
+        }
+      }
+      if (!nextUri.path.startsWith('/d2l/api/')) _invalid();
+      final pageKey = '${nextUri.path}?${nextUri.query}';
+      if (!visited.add(pageKey)) _invalid();
+      path = nextUri.path;
+      query = nextUri.queryParameters.isEmpty ? null : nextUri.queryParameters;
+    }
+    return false;
+  }
+
+  static DateTime? _parseDate(Object? raw) {
+    if (raw == null) return null;
+    if (raw is! String) _invalid();
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parsed = DateTime.tryParse(trimmed);
+    if (parsed == null) _invalid();
+    return parsed.toLocal();
+  }
+
+  static String _quizDescription(Object? raw) {
+    if (raw == null) return '';
+    if (raw is! Map) _invalid();
+    if (raw['IsDisplayed'] == false) return '';
+    return _richText(raw['Text'] ?? raw);
+  }
+
+  static String _richText(Object? raw) {
+    if (raw == null) return '';
+    if (raw is String) return raw.trim();
+    if (raw is! Map) _invalid();
+    final text = raw['Text'];
+    if (text is String && text.trim().isNotEmpty) return text.trim();
+    if (text is Map) return _richText(text);
+    final html = raw['Html'];
+    if (html is String && html.trim().isNotEmpty) return _stripHtml(html);
+    return '';
+  }
+
+  static String _stripHtml(String html) {
+    final withBreaks = html
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'</(p|div|li|h\d)>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'<[^>]+>'), '');
+    return withBreaks
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
   }
 
   Future<bool> _loadSemesters(

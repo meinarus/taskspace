@@ -41,6 +41,7 @@ class BrightspaceAccount {
     required Set<String> selectedCourseIds,
     this.needsReconnect = false,
     this.semesterDetailsUnavailable = false,
+    this.lastSyncedAt,
   }) : courses = List.unmodifiable(courses),
        selectedCourseIds = Set.unmodifiable(selectedCourseIds);
 
@@ -51,10 +52,12 @@ class BrightspaceAccount {
   final Set<String> selectedCourseIds;
   final bool needsReconnect;
   final bool semesterDetailsUnavailable;
+  final DateTime? lastSyncedAt;
 
   BrightspaceAccount copyWith({
     Set<String>? selectedCourseIds,
     bool? needsReconnect,
+    DateTime? lastSyncedAt,
   }) => BrightspaceAccount(
     origin: origin,
     userId: userId,
@@ -63,6 +66,7 @@ class BrightspaceAccount {
     selectedCourseIds: selectedCourseIds ?? this.selectedCourseIds,
     needsReconnect: needsReconnect ?? this.needsReconnect,
     semesterDetailsUnavailable: semesterDetailsUnavailable,
+    lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
   );
 }
 

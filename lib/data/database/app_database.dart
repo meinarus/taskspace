@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../domain/models/brightspace_coursework.dart';
 import '../../domain/models/planner_task.dart';
 
 part 'app_database.g.dart';
@@ -40,6 +41,12 @@ class Tasks extends Table {
     #id,
     onDelete: KeyAction.setNull,
   )();
+  TextColumn get brightspaceOrigin => text().nullable()();
+  TextColumn get brightspaceCourseId => text().nullable()();
+  IntColumn get brightspaceItemKind =>
+      intEnum<BrightspaceItemKind>().nullable()();
+  TextColumn get brightspaceItemId => text().nullable()();
+  DateTimeColumn get brightspaceSyncedAt => dateTime().nullable()();
 }
 
 class TaskLabels extends Table {
@@ -57,10 +64,14 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (migrator) async {
+      await migrator.createAll();
+      await _createBrightspaceIndex();
+    },
     onUpgrade: (migrator, from, to) async {
       await transaction(() async {
         if (from < 2) {
@@ -71,8 +82,25 @@ class AppDatabase extends _$AppDatabase {
           await migrator.addColumn(tasks, tasks.folderId);
           await migrator.createTable(taskLabels);
         }
+        if (from < 3) {
+          await migrator.addColumn(tasks, tasks.brightspaceOrigin);
+          await migrator.addColumn(tasks, tasks.brightspaceCourseId);
+          await migrator.addColumn(tasks, tasks.brightspaceItemKind);
+          await migrator.addColumn(tasks, tasks.brightspaceItemId);
+          await migrator.addColumn(tasks, tasks.brightspaceSyncedAt);
+          await _createBrightspaceIndex();
+        }
       });
     },
     beforeOpen: (details) => customStatement('PRAGMA foreign_keys = ON'),
+  );
+
+  Future<void> _createBrightspaceIndex() => customStatement(
+    'CREATE UNIQUE INDEX IF NOT EXISTS tasks_brightspace_item_unique '
+    'ON tasks (brightspace_origin, brightspace_course_id, brightspace_item_kind, brightspace_item_id) '
+    'WHERE brightspace_origin IS NOT NULL '
+    'AND brightspace_course_id IS NOT NULL '
+    'AND brightspace_item_kind IS NOT NULL '
+    'AND brightspace_item_id IS NOT NULL',
   );
 }
