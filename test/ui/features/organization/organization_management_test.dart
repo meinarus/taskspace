@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 
 import '../../../support/memory_organization_repository.dart';
 import '../../../support/memory_task_repository.dart';
@@ -31,6 +32,7 @@ void main() {
         overrides: [
           taskRepositoryProvider.overrideWithValue(tasks),
           organizationRepositoryProvider.overrideWithValue(organization),
+          schedulesProvider.overrideWith((ref) => Stream.value(const [])),
         ],
         child: const TaskspaceApp(),
       ),

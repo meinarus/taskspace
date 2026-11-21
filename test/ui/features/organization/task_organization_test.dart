@@ -6,6 +6,7 @@ import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/organization/view_models/organization_providers.dart';
+import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 
 import '../../../support/memory_organization_repository.dart';
 import '../../../support/memory_task_repository.dart';
@@ -62,8 +63,16 @@ void main() {
         overrides: [
           taskRepositoryProvider.overrideWithValue(tasks),
           organizationRepositoryProvider.overrideWithValue(organization),
+          schedulesProvider.overrideWith((ref) => Stream.value(const [])),
         ],
         child: const TaskspaceApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Tasks'),
       ),
     );
     await tester.pumpAndSettle();
@@ -234,6 +243,7 @@ void main() {
         ProviderScope(
           overrides: [
             taskRepositoryProvider.overrideWithValue(tasks),
+            schedulesProvider.overrideWith((ref) => Stream.value(const [])),
             organizationCatalogProvider.overrideWith((ref) {
               attempts++;
               return attempts == 1
@@ -242,6 +252,13 @@ void main() {
             }),
           ],
           child: const TaskspaceApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Tasks'),
         ),
       );
       await tester.pumpAndSettle();

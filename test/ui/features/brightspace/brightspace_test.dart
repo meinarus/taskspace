@@ -6,6 +6,7 @@ import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
+import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 
 import '../../../support/brightspace_fakes.dart';
 import '../../../support/memory_organization_repository.dart';
@@ -60,6 +61,7 @@ void main() {
         overrides: [
           taskRepositoryProvider.overrideWithValue(tasks),
           organizationRepositoryProvider.overrideWithValue(organization),
+          schedulesProvider.overrideWith((ref) => Stream.value(const [])),
           brightspaceRepositoryProvider.overrideWithValue(repository),
           brightspaceBrowserSessionProvider.overrideWithValue(browser),
           brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
@@ -515,6 +517,13 @@ void main() {
       expect(tasks.records, hasLength(2));
 
       await tap(tester, find.byTooltip('Back'));
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Tasks'),
+        ),
+      );
       expect(find.text('Sprint 1 Prototype (Final)'), findsOneWidget);
       expect(find.text('Brightspace · Assignment'), findsOneWidget);
       expect(find.text('Brightspace · Quiz'), findsOneWidget);
@@ -577,6 +586,7 @@ void main() {
         overrides: [
           taskRepositoryProvider.overrideWithValue(tasks),
           organizationRepositoryProvider.overrideWithValue(organization),
+          schedulesProvider.overrideWith((ref) => Stream.value(const [])),
           brightspaceRepositoryProvider.overrideWithValue(repository),
           brightspaceBrowserSessionProvider.overrideWithValue(browser),
           brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
@@ -585,6 +595,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tap(
+      tester,
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Tasks'),
+      ),
+    );
 
     expect(find.text('Startup Synced Quiz'), findsOneWidget);
     expect(scheduler.configureCalls.last, (enabled: true, hasCourses: true));
