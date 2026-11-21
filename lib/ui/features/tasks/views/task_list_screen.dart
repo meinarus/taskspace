@@ -175,6 +175,11 @@ class _TaskRow extends ConsumerWidget {
                   ? 'Completed'
                   : '${task.priority.label} priority',
             ),
+            if (task.isBrightspaceImported)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Brightspace · ${task.brightspaceItemKind!.label}'),
+              ),
             TaskOrganizationBadges(task: task),
           ],
         ),

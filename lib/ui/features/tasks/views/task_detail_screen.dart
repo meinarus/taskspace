@@ -93,6 +93,12 @@ class TaskDetailScreen extends ConsumerWidget {
                     Text('Priority', style: theme.textTheme.labelLarge),
                     const SizedBox(height: 4),
                     Text(task.priority.label),
+                    if (task.isBrightspaceImported) ...[
+                      const SizedBox(height: 20),
+                      Text('Source', style: theme.textTheme.labelLarge),
+                      const SizedBox(height: 4),
+                      Text('Brightspace ${task.brightspaceItemKind!.label}'),
+                    ],
                     const SizedBox(height: 24),
                     TaskOrganizationSummary(task: task),
                     const SizedBox(height: 24),
