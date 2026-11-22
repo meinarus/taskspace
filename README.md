@@ -4,6 +4,8 @@ A student task and class schedule planner with Brightspace integration.
 
 ## Development status
 
+Taskspace opens on the **Home** overview showing today’s classes, upcoming deadlines, and overdue tasks, with bottom navigation to **Tasks** and **Schedule**.
+
 Task management is available: create, view, edit, delete, and complete tasks with optional deadlines, priorities, and notes. Tasks are saved locally and remain available after restarting the app.
 
 Tasks can have one subject, one folder, and multiple labels. Open **Organize tasks** to manage these groups and browse their tasks. Deleting a group keeps its tasks and removes the assignment.
@@ -16,7 +18,7 @@ The interface supports light and dark themes. The app creates and upgrades its S
 
 ## Planned features
 
-- A daily overview and planner views.
+- Planner views organized by date.
 - Task and class reminders, recurring tasks, search, and filtering.
 - Separate Android home-screen widgets for tasks and classes.
 - Manual backup and restore.
@@ -93,6 +95,7 @@ lib/
   ui/
     core/theme/         Shared Material theme
     features/tasks/     Task list, details, forms, and state management
+    features/home/      Home overview for today's classes and deadlines
     features/organization/  Subjects, folders, labels, and group views
     features/brightspace/   Account connection, course selection, and coursework sync
     features/schedule/      Weekly class schedules and editing forms

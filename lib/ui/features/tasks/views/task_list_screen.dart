@@ -2,11 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../domain/models/planner_task.dart';
 import '../../../../domain/models/task_organization.dart';
-import '../../organization/views/task_organization_badges.dart';
 import '../view_models/task_providers.dart';
-import 'task_format.dart';
+import 'task_list_tile.dart';
 
 class TaskListScreen extends ConsumerWidget {
   const TaskListScreen({this.group, super.key});
@@ -19,11 +17,6 @@ class TaskListScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(group?.name ?? 'Tasks'),
         actions: [
-          IconButton(
-            tooltip: 'Class schedule',
-            icon: const Icon(Icons.calendar_view_week_outlined),
-            onPressed: () => context.push('/schedule'),
-          ),
           IconButton(
             tooltip: 'Brightspace',
             icon: const Icon(Icons.school_outlined),
@@ -60,7 +53,7 @@ class TaskListScreen extends ConsumerWidget {
                               separatorBuilder: (context, index) =>
                                   const Divider(height: 1),
                               itemBuilder: (context, index) =>
-                                  _TaskRow(task: tasks[index]),
+                                  TaskListTile(task: tasks[index]),
                             ),
                       loading: () =>
                           const Center(child: CircularProgressIndicator()),
@@ -97,7 +90,7 @@ class _EmptyTasks extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -117,80 +110,6 @@ class _EmptyTasks extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _TaskRow extends ConsumerWidget {
-  const _TaskRow({required this.task});
-
-  final PlannerTask task;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final overdue =
-        !task.isCompleted &&
-        task.dueAt != null &&
-        task.dueAt!.isBefore(DateTime.now());
-
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-      leading: Checkbox(
-        value: task.isCompleted,
-        semanticLabel: task.isCompleted
-            ? 'Mark ${task.title} as pending'
-            : 'Complete ${task.title}',
-        onChanged: ref.watch(taskActionsProvider).isLoading
-            ? null
-            : (value) async {
-                final saved = await ref
-                    .read(taskActionsProvider.notifier)
-                    .setCompleted(task.id, value!);
-                if (!saved && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Could not update the task. Try again.'),
-                    ),
-                  );
-                }
-              },
-      ),
-      title: Text(
-        task.title,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          decoration: task.isCompleted ? TextDecoration.lineThrough : null,
-          color: task.isCompleted ? theme.colorScheme.onSurfaceVariant : null,
-        ),
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${overdue ? 'Overdue: ' : ''}${formatDeadline(context, task.dueAt)}',
-              style: TextStyle(color: overdue ? theme.colorScheme.error : null),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              task.isCompleted
-                  ? 'Completed'
-                  : '${task.priority.label} priority',
-            ),
-            if (task.isBrightspaceImported)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text('Brightspace · ${task.brightspaceItemKind!.label}'),
-              ),
-            TaskOrganizationBadges(task: task),
-          ],
-        ),
-      ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.push('/tasks/${task.id}'),
     );
   }
 }

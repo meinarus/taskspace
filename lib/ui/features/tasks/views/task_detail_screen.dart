@@ -35,7 +35,11 @@ class TaskDetailScreen extends ConsumerWidget {
         .deleteTask(taskId);
     if (!context.mounted) return;
     if (deleted) {
-      context.go('/');
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/tasks');
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not delete the task. Try again.')),

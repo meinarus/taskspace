@@ -1,0 +1,362 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:taskspace/app/app.dart';
+import 'package:taskspace/app/providers.dart';
+import 'package:taskspace/data/repositories/brightspace_repository.dart';
+import 'package:taskspace/domain/models/class_schedule.dart';
+import 'package:taskspace/domain/models/planner_task.dart';
+import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/ui/features/home/view_models/home_overview_providers.dart';
+
+import '../../../support/brightspace_fakes.dart';
+import '../../../support/memory_organization_repository.dart';
+import '../../../support/memory_schedule_repository.dart';
+import '../../../support/memory_task_repository.dart';
+
+void main() {
+  group('buildHomeOverview', () {
+    test(
+      'filters today classes, overdue tasks, and upcoming 7-day deadlines',
+      () {
+        final now = DateTime(2026, 11, 23, 10, 0); // Monday
+        final created = DateTime(2026, 11, 1);
+        final tasks = [
+          PlannerTask(
+            id: 1,
+            title: 'Overdue High',
+            notes: '',
+            dueAt: DateTime(2026, 11, 22, 23, 59),
+            priority: TaskPriority.high,
+            isCompleted: false,
+            createdAt: created,
+            updatedAt: created,
+            completedAt: null,
+          ),
+          PlannerTask(
+            id: 2,
+            title: 'Overdue Older',
+            notes: '',
+            dueAt: DateTime(2026, 11, 20, 9, 0),
+            priority: TaskPriority.low,
+            isCompleted: false,
+            createdAt: created,
+            updatedAt: created,
+            completedAt: null,
+          ),
+          PlannerTask(
+            id: 3,
+            title: 'Completed Overdue',
+            notes: '',
+            dueAt: DateTime(2026, 11, 19, 9, 0),
+            priority: TaskPriority.high,
+            isCompleted: true,
+            createdAt: created,
+            updatedAt: created,
+            completedAt: created,
+          ),
+          PlannerTask(
+            id: 4,
+            title: 'Due Right Now',
+            notes: '',
+            dueAt: now,
+            priority: TaskPriority.medium,
+            isCompleted: false,
+            createdAt: created,
+            updatedAt: created,
+            completedAt: null,
+          ),
+          PlannerTask(
+            id: 5,
+            title: 'Due Day 7 End',
+            notes: '',
+            dueAt: DateTime(2026, 11, 30, 23, 59),
+            priority: TaskPriority.medium,
+            isCompleted: false,
+            createdAt: created,
+            updatedAt: created,
+            completedAt: null,
+          ),
+          PlannerTask(
+            id: 6,
+            title: 'Due Day 8 Excluded',
+            notes: '',
+            dueAt: DateTime(2026, 12, 1, 0, 0),
+            priority: TaskPriority.high,
+            isCompleted: false,
+            createdAt: created,
+            updatedAt: created,
+            completedAt: null,
+          ),
+          PlannerTask(
+            id: 7,
+            title: 'No Deadline',
+            notes: '',
+            dueAt: null,
+            priority: TaskPriority.low,
+            isCompleted: false,
+            createdAt: created,
+            updatedAt: created,
+            completedAt: null,
+          ),
+        ];
+
+        final schedules = [
+          ClassScheduleEntry(
+            id: 1,
+            subjectId: 1,
+            subjectName: 'Algorithms',
+            day: Weekday.monday,
+            startMinutes: 13 * 60,
+            endMinutes: 14 * 60 + 30,
+            location: 'Lab 1',
+            createdAt: created,
+            updatedAt: created,
+          ),
+          ClassScheduleEntry(
+            id: 2,
+            subjectId: 2,
+            subjectName: 'Software Engineering',
+            day: Weekday.monday,
+            startMinutes: 9 * 60,
+            endMinutes: 10 * 60 + 30,
+            location: 'Room 302',
+            createdAt: created,
+            updatedAt: created,
+          ),
+          ClassScheduleEntry(
+            id: 3,
+            subjectId: 3,
+            subjectName: 'Operating Systems',
+            day: Weekday.tuesday,
+            startMinutes: 8 * 60,
+            endMinutes: 9 * 60,
+            location: 'Online',
+            createdAt: created,
+            updatedAt: created,
+          ),
+        ];
+
+        final overview = buildHomeOverview(
+          tasks: tasks,
+          schedules: schedules,
+          now: now,
+        );
+
+        expect(overview.todayClasses.map((c) => c.subjectName), [
+          'Software Engineering',
+          'Algorithms',
+        ]);
+        expect(overview.overdueTasks.map((t) => t.title), [
+          'Overdue Older',
+          'Overdue High',
+        ]);
+        expect(overview.upcomingTasks.map((t) => t.title), [
+          'Due Right Now',
+          'Due Day 7 End',
+        ]);
+      },
+    );
+  });
+
+  group('HomeScreen widget', () {
+    late MemoryTaskRepository tasks;
+    late MemoryOrganizationRepository organization;
+    late MemoryScheduleRepository schedules;
+    late FakeBrightspaceApi api;
+    late BrightspaceRepository brightspace;
+
+    setUp(() {
+      tasks = MemoryTaskRepository();
+      organization = MemoryOrganizationRepository();
+      schedules = MemoryScheduleRepository(organization);
+      api = FakeBrightspaceApi();
+      brightspace = BrightspaceRepository(
+        api: api,
+        storage: MemoryBrightspaceStorage(),
+      );
+    });
+
+    tearDown(() async {
+      api.close();
+      await schedules.close();
+      await organization.close();
+      await tasks.close();
+    });
+
+    Future<void> launch(
+      WidgetTester tester, {
+      DateTime? fixedNow,
+      bool largeText = false,
+    }) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            taskRepositoryProvider.overrideWithValue(tasks),
+            organizationRepositoryProvider.overrideWithValue(organization),
+            scheduleRepositoryProvider.overrideWithValue(schedules),
+            brightspaceRepositoryProvider.overrideWithValue(brightspace),
+            brightspaceSyncSchedulerProvider.overrideWithValue(
+              FakeBrightspaceSyncScheduler(),
+            ),
+            if (fixedNow != null)
+              homeClockProvider.overrideWithValue(() => fixedNow),
+          ],
+          child: largeText
+              ? const MediaQuery(
+                  data: MediaQueryData(textScaler: TextScaler.linear(2)),
+                  child: TaskspaceApp(),
+                )
+              : const TaskspaceApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'displays empty messages, populated sections, quick completion, and navigation',
+      (tester) async {
+        final fixedNow = DateTime(2026, 11, 23, 9, 30); // Monday 9:30 AM
+        await launch(tester, fixedNow: fixedNow);
+
+        expect(find.text('No overdue tasks.'), findsOneWidget);
+        expect(find.text('No classes scheduled for today.'), findsOneWidget);
+        expect(
+          find.text('No upcoming deadlines in the next 7 days.'),
+          findsOneWidget,
+        );
+
+        final subjectId = await organization.create(
+          OrganizationKind.subject,
+          'Software Engineering 2',
+        );
+        await schedules.createSchedules([
+          ClassScheduleDraft(
+            subjectId: subjectId,
+            day: Weekday.monday,
+            startMinutes: 9 * 60,
+            endMinutes: 10 * 60 + 30,
+            location: 'Room 302',
+          ),
+          ClassScheduleDraft(
+            subjectId: subjectId,
+            day: Weekday.tuesday,
+            startMinutes: 13 * 60,
+            endMinutes: 14 * 60,
+          ),
+        ]);
+
+        await tasks.createTask(
+          TaskDraft(
+            title: 'Submit Proposal',
+            dueAt: DateTime(2026, 11, 22, 23, 59),
+            priority: TaskPriority.high,
+            subjectId: subjectId,
+          ),
+        );
+        await tasks.createTask(
+          TaskDraft(
+            title: 'Lab Exercise 4',
+            dueAt: DateTime(2026, 11, 25, 17, 0),
+            subjectId: subjectId,
+          ),
+        );
+        await tasks.createTask(
+          TaskDraft(title: 'Final Exam', dueAt: DateTime(2026, 12, 15, 9, 0)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('1 class today · 1 overdue · 1 upcoming'),
+          findsOneWidget,
+        );
+        expect(find.text('Submit Proposal'), findsOneWidget);
+        expect(find.text('Final Exam'), findsNothing);
+        expect(find.textContaining('In progress'), findsOneWidget);
+        expect(find.text('Room 302'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Lab Exercise 4'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Lab Exercise 4'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Submit Proposal'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+
+        // Completing an overdue task removes it from Overdue tasks.
+        await tester.tap(find.byType(Checkbox).first);
+        await tester.pumpAndSettle();
+        expect(find.text('No overdue tasks.'), findsOneWidget);
+        expect(find.text('Submit Proposal'), findsNothing);
+
+        // Tap Today's class to open Edit class screen.
+        await tester.tap(find.text('Software Engineering 2').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Edit class'), findsOneWidget);
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+
+        // Tap View schedule shortcut to switch to Schedule tab.
+        await tester.tap(find.text('View schedule'));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(AppBar, 'Class schedule'), findsOneWidget);
+
+        // Switch back to Home, then use All tasks shortcut to open Tasks tab.
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text('Home'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('All tasks'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('All tasks'));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
+        expect(find.text('Final Exam'), findsOneWidget);
+      },
+    );
+
+    testWidgets('Home overview fits a narrow screen with large text', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final fixedNow = DateTime(2026, 11, 23, 9, 30);
+      final subjectId = await organization.create(
+        OrganizationKind.subject,
+        'Software Engineering 2 Lecture',
+      );
+      await schedules.createSchedules([
+        ClassScheduleDraft(
+          subjectId: subjectId,
+          day: Weekday.monday,
+          startMinutes: 9 * 60,
+          endMinutes: 10 * 60 + 30,
+          location: 'Engineering Building Room 204',
+        ),
+      ]);
+      await tasks.createTask(
+        TaskDraft(
+          title: 'Submit Sprint 1 Prototype Documentation',
+          dueAt: DateTime(2026, 11, 22, 23, 59),
+          subjectId: subjectId,
+        ),
+      );
+
+      await launch(tester, fixedNow: fixedNow, largeText: true);
+      expect(find.widgetWithText(AppBar, 'Home'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

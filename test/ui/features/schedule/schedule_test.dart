@@ -73,7 +73,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tap(tester, find.byTooltip('Class schedule'));
+    await tap(
+      tester,
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Schedule'),
+      ),
+    );
   }
 
   testWidgets(

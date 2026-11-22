@@ -6,6 +6,7 @@ import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/organization/view_models/organization_providers.dart';
+import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
 import '../../../support/memory_task_repository.dart';
@@ -18,11 +19,19 @@ Future<void> launchApp(
     ProviderScope(
       overrides: [
         taskRepositoryProvider.overrideWithValue(repository),
+        schedulesProvider.overrideWith((ref) => Stream.value(const [])),
         organizationCatalogProvider.overrideWith(
           (ref) => Stream.value(const OrganizationCatalog()),
         ),
       ],
       child: const TaskspaceApp(),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.descendant(
+      of: find.byType(NavigationBar),
+      matching: find.text('Tasks'),
     ),
   );
   await tester.pumpAndSettle();
@@ -97,7 +106,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('Tasks'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
     expect(find.text('Revise proposal'), findsOneWidget);
     await tester.tap(find.byType(Checkbox));
     await tester.pumpAndSettle();
@@ -222,6 +231,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          schedulesProvider.overrideWith((ref) => Stream.value(const [])),
           tasksProvider.overrideWith((ref) {
             attempts++;
             return attempts == 1
@@ -230,6 +240,13 @@ void main() {
           }),
         ],
         child: const TaskspaceApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Tasks'),
       ),
     );
     await tester.pumpAndSettle();
