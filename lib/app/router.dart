@@ -9,6 +9,7 @@ import '../ui/features/brightspace/views/brightspace_screen.dart';
 import '../ui/features/home/views/home_screen.dart';
 import '../ui/features/organization/views/organization_screen.dart';
 import '../ui/features/organization/views/organization_tasks_screen.dart';
+import '../ui/features/planner/views/planner_screen.dart';
 import '../ui/features/schedule/views/class_schedule_edit_screen.dart';
 import '../ui/features/schedule/views/class_schedule_form_screen.dart';
 import '../ui/features/schedule/views/schedule_screen.dart';
@@ -50,6 +51,9 @@ final routerProvider = Provider<GoRouter>((ref) {
                       initialGroup: state.extra is OrganizationItem
                           ? state.extra as OrganizationItem
                           : null,
+                      initialDueAt: state.extra is DateTime
+                          ? state.extra as DateTime
+                          : null,
                     ),
                   ),
                   GoRoute(
@@ -72,6 +76,15 @@ final routerProvider = Provider<GoRouter>((ref) {
                     ],
                   ),
                 ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/planner',
+                name: 'planner',
+                builder: (context, state) => const PlannerScreen(),
               ),
             ],
           ),

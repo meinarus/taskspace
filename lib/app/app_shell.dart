@@ -31,6 +31,11 @@ class AppShell extends StatelessWidget {
               label: 'Tasks',
             ),
             NavigationDestination(
+              icon: Icon(Icons.calendar_month_outlined),
+              selectedIcon: Icon(Icons.calendar_month),
+              label: 'Planner',
+            ),
+            NavigationDestination(
               icon: Icon(Icons.calendar_view_week_outlined),
               selectedIcon: Icon(Icons.calendar_view_week),
               label: 'Schedule',

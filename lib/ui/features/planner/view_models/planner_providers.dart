@@ -1,0 +1,202 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../domain/models/class_schedule.dart';
+import '../../../../domain/models/planner_task.dart';
+import '../../home/view_models/home_overview_providers.dart';
+import '../../schedule/view_models/schedule_providers.dart';
+import '../../tasks/view_models/task_providers.dart';
+
+enum PlannerViewMode { day, week }
+
+DateTime normalizeDate(DateTime date) =>
+    DateTime(date.year, date.month, date.day);
+
+DateTime addCalendarDays(DateTime date, int days) =>
+    DateTime(date.year, date.month, date.day + days);
+
+DateTime startOfWeek(DateTime date) =>
+    DateTime(date.year, date.month, date.day - (date.weekday - 1));
+
+List<DateTime> monthCalendarDays(DateTime month) {
+  final firstOfMonth = DateTime(month.year, month.month, 1);
+  final lastOfMonth = DateTime(month.year, month.month + 1, 0);
+  final gridStart = addCalendarDays(firstOfMonth, -(firstOfMonth.weekday - 1));
+  final gridEnd = addCalendarDays(
+    lastOfMonth,
+    DateTime.sunday - lastOfMonth.weekday,
+  );
+  final totalDays =
+      DateTime.utc(gridEnd.year, gridEnd.month, gridEnd.day)
+          .difference(
+            DateTime.utc(gridStart.year, gridStart.month, gridStart.day),
+          )
+          .inDays +
+      1;
+  return List.unmodifiable([
+    for (var i = 0; i < totalDays; i++) addCalendarDays(gridStart, i),
+  ]);
+}
+
+class PlannerDayMarkers {
+  const PlannerDayMarkers({
+    this.hasClasses = false,
+    this.hasIncompleteTask = false,
+    this.hasOverdueTask = false,
+    this.hasCompletedTask = false,
+  });
+
+  final bool hasClasses;
+  final bool hasIncompleteTask;
+  final bool hasOverdueTask;
+  final bool hasCompletedTask;
+}
+
+class PlannerDayAgenda {
+  const PlannerDayAgenda({
+    required this.date,
+    required this.isToday,
+    required this.classes,
+    required this.tasks,
+  });
+
+  final DateTime date;
+  final bool isToday;
+  final List<ClassScheduleEntry> classes;
+  final List<PlannerTask> tasks;
+
+  bool get isEmpty => classes.isEmpty && tasks.isEmpty;
+}
+
+class PlannerSnapshot {
+  PlannerSnapshot({
+    required this.now,
+    required List<PlannerTask> tasks,
+    required List<ClassScheduleEntry> schedules,
+  }) : _tasksByDate = _groupTasksByDate(tasks),
+       _classesByWeekday = _groupClassesByWeekday(schedules);
+
+  final DateTime now;
+  final Map<DateTime, List<PlannerTask>> _tasksByDate;
+  final Map<Weekday, List<ClassScheduleEntry>> _classesByWeekday;
+
+  DateTime get today => normalizeDate(now);
+  int get nowMinutes => now.hour * 60 + now.minute;
+
+  PlannerDayAgenda dayAgenda(DateTime date) {
+    final target = normalizeDate(date);
+    final weekday = Weekday.fromIso(target.weekday);
+    return PlannerDayAgenda(
+      date: target,
+      isToday: target == today,
+      classes: _classesByWeekday[weekday] ?? const [],
+      tasks: _tasksByDate[target] ?? const [],
+    );
+  }
+
+  List<PlannerDayAgenda> weekAgenda(DateTime weekStart) {
+    final start = startOfWeek(weekStart);
+    return List.unmodifiable([
+      for (var i = 0; i < 7; i++) dayAgenda(addCalendarDays(start, i)),
+    ]);
+  }
+
+  PlannerDayMarkers markersFor(DateTime date) {
+    final target = normalizeDate(date);
+    final classes = _classesByWeekday[Weekday.fromIso(target.weekday)];
+    final tasks = _tasksByDate[target];
+    var hasIncomplete = false;
+    var hasOverdue = false;
+    var hasCompleted = false;
+    if (tasks != null) {
+      for (final task in tasks) {
+        if (task.isCompleted) {
+          hasCompleted = true;
+        } else {
+          hasIncomplete = true;
+          if (task.dueAt != null && task.dueAt!.isBefore(now)) {
+            hasOverdue = true;
+          }
+        }
+      }
+    }
+    return PlannerDayMarkers(
+      hasClasses: classes != null && classes.isNotEmpty,
+      hasIncompleteTask: hasIncomplete,
+      hasOverdueTask: hasOverdue,
+      hasCompletedTask: hasCompleted,
+    );
+  }
+
+  static Map<DateTime, List<PlannerTask>> _groupTasksByDate(
+    List<PlannerTask> tasks,
+  ) {
+    final grouped = <DateTime, List<PlannerTask>>{};
+    for (final task in tasks) {
+      final dueAt = task.dueAt;
+      if (dueAt == null) continue;
+      (grouped[normalizeDate(dueAt)] ??= []).add(task);
+    }
+    for (final list in grouped.values) {
+      list.sort((a, b) {
+        if (a.isCompleted != b.isCompleted) {
+          return a.isCompleted ? 1 : -1;
+        }
+        final due = a.dueAt!.compareTo(b.dueAt!);
+        if (due != 0) return due;
+        final priority = b.priority.index.compareTo(a.priority.index);
+        if (priority != 0) return priority;
+        return a.id.compareTo(b.id);
+      });
+    }
+    return {
+      for (final entry in grouped.entries)
+        entry.key: List.unmodifiable(entry.value),
+    };
+  }
+
+  static Map<Weekday, List<ClassScheduleEntry>> _groupClassesByWeekday(
+    List<ClassScheduleEntry> schedules,
+  ) {
+    final grouped = <Weekday, List<ClassScheduleEntry>>{};
+    for (final entry in schedules) {
+      (grouped[entry.day] ??= []).add(entry);
+    }
+    for (final list in grouped.values) {
+      list.sort((a, b) {
+        final start = a.startMinutes.compareTo(b.startMinutes);
+        if (start != 0) return start;
+        final end = a.endMinutes.compareTo(b.endMinutes);
+        if (end != 0) return end;
+        return a.subjectName.toLowerCase().compareTo(
+          b.subjectName.toLowerCase(),
+        );
+      });
+    }
+    return {
+      for (final entry in grouped.entries)
+        entry.key: List.unmodifiable(entry.value),
+    };
+  }
+}
+
+final plannerSnapshotProvider =
+    Provider.autoDispose<AsyncValue<PlannerSnapshot>>((ref) {
+      final tasksAsync = ref.watch(tasksProvider);
+      final schedulesAsync = ref.watch(schedulesProvider);
+      final clock = ref.watch(homeClockProvider);
+
+      if (tasksAsync.hasError && !tasksAsync.hasValue) {
+        return AsyncError(tasksAsync.error!, tasksAsync.stackTrace!);
+      }
+      if (schedulesAsync.hasError && !schedulesAsync.hasValue) {
+        return AsyncError(schedulesAsync.error!, schedulesAsync.stackTrace!);
+      }
+      final tasks = tasksAsync.asData?.value;
+      final schedules = schedulesAsync.asData?.value;
+      if (tasks == null || schedules == null) {
+        return const AsyncLoading();
+      }
+      return AsyncData(
+        PlannerSnapshot(now: clock(), tasks: tasks, schedules: schedules),
+      );
+    });
