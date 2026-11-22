@@ -1,0 +1,39 @@
+import 'package:taskspace/data/services/reminder_scheduler.dart';
+import 'package:taskspace/domain/models/class_schedule.dart';
+import 'package:taskspace/domain/models/planner_task.dart';
+
+class FakeReminderScheduler implements ReminderScheduler {
+  final List<PlannerTask> syncedTasks = [];
+  final List<int> cancelledTaskIds = [];
+  final List<ClassScheduleEntry> syncedSchedules = [];
+  final List<int> cancelledScheduleIds = [];
+  int resyncCount = 0;
+
+  @override
+  Future<void> syncTaskReminder(PlannerTask task) async {
+    syncedTasks.add(task);
+  }
+
+  @override
+  Future<void> cancelTaskReminder(int taskId) async {
+    cancelledTaskIds.add(taskId);
+  }
+
+  @override
+  Future<void> syncScheduleReminder(ClassScheduleEntry entry) async {
+    syncedSchedules.add(entry);
+  }
+
+  @override
+  Future<void> cancelScheduleReminder(int scheduleId) async {
+    cancelledScheduleIds.add(scheduleId);
+  }
+
+  @override
+  Future<void> resyncAll({
+    required List<PlannerTask> tasks,
+    required List<ClassScheduleEntry> schedules,
+  }) async {
+    resyncCount++;
+  }
+}
