@@ -11,10 +11,16 @@ import '../view_models/task_providers.dart';
 import 'task_format.dart';
 
 class TaskFormScreen extends ConsumerStatefulWidget {
-  const TaskFormScreen({this.task, this.initialGroup, super.key});
+  const TaskFormScreen({
+    this.task,
+    this.initialGroup,
+    this.initialDueAt,
+    super.key,
+  });
 
   final PlannerTask? task;
   final OrganizationItem? initialGroup;
+  final DateTime? initialDueAt;
 
   @override
   ConsumerState<TaskFormScreen> createState() => _TaskFormScreenState();
@@ -38,7 +44,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     _title = TextEditingController(text: widget.task?.title ?? '');
     _notes = TextEditingController(text: widget.task?.notes ?? '');
     _priority = widget.task?.priority ?? TaskPriority.medium;
-    _dueAt = widget.task?.dueAt;
+    _dueAt = widget.task?.dueAt ?? widget.initialDueAt;
     _subjectId = widget.task?.subjectId;
     _folderId = widget.task?.folderId;
     _labelIds = {...?widget.task?.labelIds};
