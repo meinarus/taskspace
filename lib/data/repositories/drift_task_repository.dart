@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../domain/models/brightspace_coursework.dart';
 import '../../domain/models/planner_task.dart';
+import '../../domain/models/reminder.dart';
 import '../database/app_database.dart';
 import 'task_repository.dart';
 
@@ -42,6 +43,11 @@ class DriftTaskRepository implements TaskRepository {
   Future<int> createTask(TaskDraft draft) {
     final error = TaskDraft.validateTitle(draft.title);
     if (error != null) throw ArgumentError(error);
+    final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
+    if (reminderError != null) throw ArgumentError(reminderError);
+    final reminderMinutes = draft.dueAt == null
+        ? null
+        : draft.reminderMinutesBefore;
     final now = DateTime.now();
     return _database.transaction(() async {
       final id = await _database
@@ -56,6 +62,7 @@ class DriftTaskRepository implements TaskRepository {
               updatedAt: now,
               subjectId: Value(draft.subjectId),
               folderId: Value(draft.folderId),
+              reminderMinutesBefore: Value(reminderMinutes),
             ),
           );
       await _writeLabels(id, draft.labelIds);
@@ -67,6 +74,11 @@ class DriftTaskRepository implements TaskRepository {
   Future<void> updateTask(int id, TaskDraft draft) async {
     final error = TaskDraft.validateTitle(draft.title);
     if (error != null) throw ArgumentError(error);
+    final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
+    if (reminderError != null) throw ArgumentError(reminderError);
+    final reminderMinutes = draft.dueAt == null
+        ? null
+        : draft.reminderMinutesBefore;
     await _database.transaction(() async {
       final changed =
           await (_database.update(
@@ -80,6 +92,7 @@ class DriftTaskRepository implements TaskRepository {
               updatedAt: Value(DateTime.now()),
               subjectId: Value(draft.subjectId),
               folderId: Value(draft.folderId),
+              reminderMinutesBefore: Value(reminderMinutes),
             ),
           );
       if (changed == 0) throw StateError('Task no longer exists.');
@@ -266,6 +279,7 @@ class DriftTaskRepository implements TaskRepository {
     subjectId: row.subjectId,
     folderId: row.folderId,
     labelIds: List.unmodifiable(labels),
+    reminderMinutesBefore: row.reminderMinutesBefore,
     brightspaceOrigin: row.brightspaceOrigin,
     brightspaceCourseId: row.brightspaceCourseId,
     brightspaceItemKind: row.brightspaceItemKind,

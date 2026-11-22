@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../ui/core/theme/app_theme.dart';
 import '../ui/features/brightspace/view_models/brightspace_providers.dart';
+import '../ui/features/schedule/view_models/schedule_providers.dart';
+import '../ui/features/tasks/view_models/task_providers.dart';
+import 'providers.dart';
 import 'router.dart';
 
 class TaskspaceApp extends ConsumerStatefulWidget {
@@ -16,6 +19,8 @@ class TaskspaceApp extends ConsumerStatefulWidget {
 
 class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
     with WidgetsBindingObserver {
+  bool _syncedStartupReminders = false;
+
   @override
   void initState() {
     super.initState();
@@ -40,8 +45,23 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
     }
   }
 
+  void _syncRemindersIfReady() {
+    if (_syncedStartupReminders) return;
+    final tasks = ref.read(tasksProvider).asData?.value;
+    final schedules = ref.read(schedulesProvider).asData?.value;
+    if (tasks == null || schedules == null) return;
+    _syncedStartupReminders = true;
+    unawaited(
+      ref
+          .read(reminderSchedulerProvider)
+          .resyncAll(tasks: tasks, schedules: schedules),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(tasksProvider, (_, _) => _syncRemindersIfReady());
+    ref.listen(schedulesProvider, (_, _) => _syncRemindersIfReady());
     return MaterialApp.router(
       title: 'Taskspace',
       debugShowCheckedModeBanner: false,

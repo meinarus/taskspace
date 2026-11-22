@@ -9,12 +9,14 @@ import 'package:taskspace/ui/features/organization/view_models/organization_prov
 import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
+import '../../../support/fake_reminder_scheduler.dart';
 import '../../../support/memory_task_repository.dart';
 
 Future<void> launchApp(
   WidgetTester tester,
-  MemoryTaskRepository repository,
-) async {
+  MemoryTaskRepository repository, {
+  FakeReminderScheduler? reminderScheduler,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -23,6 +25,8 @@ Future<void> launchApp(
         organizationCatalogProvider.overrideWith(
           (ref) => Stream.value(const OrganizationCatalog()),
         ),
+        if (reminderScheduler != null)
+          reminderSchedulerProvider.overrideWithValue(reminderScheduler),
       ],
       child: const TaskspaceApp(),
     ),
@@ -39,6 +43,7 @@ Future<void> launchApp(
 
 Future<void> tapText(WidgetTester tester, String text) async {
   final finder = find.text(text);
+  await tester.pumpAndSettle();
   if (finder.evaluate().isEmpty) {
     await tester.scrollUntilVisible(
       finder,
@@ -46,7 +51,8 @@ Future<void> tapText(WidgetTester tester, String text) async {
       scrollable: find.byType(Scrollable).first,
     );
   }
-  await tester.ensureVisible(finder);
+  await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
+  await tester.pumpAndSettle();
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
@@ -274,4 +280,37 @@ void main() {
     expect(repository.records, hasLength(1));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Configures task reminder when deadline is set and syncs or cancels notifications',
+    (tester) async {
+      final scheduler = FakeReminderScheduler();
+      await launchApp(tester, repository, reminderScheduler: scheduler);
+      await tapText(tester, 'New task');
+
+      expect(find.text('Set a deadline to enable a reminder.'), findsOneWidget);
+      await enterField(tester, 'task-title', 'Submit Essay');
+      await tapText(tester, 'Add date');
+      await tapText(tester, 'OK');
+
+      await tapText(tester, 'No reminder');
+      await tapText(tester, '15 minutes before');
+      await tapText(tester, 'Create task');
+
+      expect(find.text('15 minutes before'), findsOneWidget);
+      expect(repository.records.values.single.reminderMinutesBefore, 15);
+      expect(scheduler.syncedTasks, hasLength(1));
+
+      await tapText(tester, 'Mark as completed');
+      expect(scheduler.syncedTasks.last.isCompleted, isTrue);
+
+      await tester.tap(find.byTooltip('Delete task'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Delete task');
+      expect(
+        scheduler.cancelledTaskIds,
+        contains(scheduler.syncedTasks.first.id),
+      );
+    },
+  );
 }

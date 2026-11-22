@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../../domain/models/class_schedule.dart';
+import '../../domain/models/reminder.dart';
 import '../database/app_database.dart';
 import 'schedule_repository.dart';
 
@@ -60,6 +61,7 @@ class DriftScheduleRepository implements ScheduleRepository {
                 startMinutes: draft.startMinutes,
                 endMinutes: draft.endMinutes,
                 location: Value(draft.location.trim()),
+                reminderMinutesBefore: Value(draft.reminderMinutesBefore),
                 createdAt: now,
                 updatedAt: now,
               ),
@@ -83,6 +85,7 @@ class DriftScheduleRepository implements ScheduleRepository {
             startMinutes: Value(draft.startMinutes),
             endMinutes: Value(draft.endMinutes),
             location: Value(draft.location.trim()),
+            reminderMinutesBefore: Value(draft.reminderMinutesBefore),
             updatedAt: Value(DateTime.now()),
           ),
         );
@@ -105,6 +108,8 @@ class DriftScheduleRepository implements ScheduleRepository {
       draft.endMinutes,
     );
     if (timeError != null) throw ArgumentError(timeError);
+    final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
+    if (reminderError != null) throw ArgumentError(reminderError);
   }
 
   ClassScheduleEntry _toEntry(TypedResult result) {
@@ -118,6 +123,7 @@ class DriftScheduleRepository implements ScheduleRepository {
       startMinutes: schedule.startMinutes,
       endMinutes: schedule.endMinutes,
       location: schedule.location,
+      reminderMinutesBefore: schedule.reminderMinutesBefore,
       createdAt: schedule.createdAt,
       updatedAt: schedule.updatedAt,
     );

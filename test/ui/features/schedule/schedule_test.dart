@@ -8,6 +8,7 @@ import 'package:taskspace/domain/models/class_schedule.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 
 import '../../../support/brightspace_fakes.dart';
+import '../../../support/fake_reminder_scheduler.dart';
 import '../../../support/memory_organization_repository.dart';
 import '../../../support/memory_schedule_repository.dart';
 import '../../../support/memory_task_repository.dart';
@@ -18,6 +19,7 @@ void main() {
   late MemoryScheduleRepository schedules;
   late FakeBrightspaceApi api;
   late BrightspaceRepository brightspace;
+  late FakeReminderScheduler reminderScheduler;
 
   setUp(() {
     tasks = MemoryTaskRepository();
@@ -28,6 +30,7 @@ void main() {
       api: api,
       storage: MemoryBrightspaceStorage(),
     );
+    reminderScheduler = FakeReminderScheduler();
   });
 
   tearDown(() async {
@@ -63,6 +66,7 @@ void main() {
           brightspaceSyncSchedulerProvider.overrideWithValue(
             FakeBrightspaceSyncScheduler(),
           ),
+          reminderSchedulerProvider.overrideWithValue(reminderScheduler),
         ],
         child: largeText
             ? const MediaQuery(
@@ -193,4 +197,49 @@ void main() {
     expect(find.text('Edit class'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Configures class schedule reminder, displays it, and syncs or cancels notifications',
+    (tester) async {
+      await organization.create(OrganizationKind.subject, 'Operating Systems');
+      await launch(tester);
+      await tap(tester, find.text('Add class'));
+
+      await tap(tester, find.byType(DropdownButtonFormField<int>));
+      await tap(tester, find.text('Operating Systems').last);
+
+      await tap(tester, find.byType(DropdownButtonFormField<int?>));
+      await tap(tester, find.text('15 minutes before').last);
+
+      await tap(tester, find.widgetWithText(FilledButton, 'Add class'));
+
+      expect(schedules.records, hasLength(1));
+      expect(schedules.records.values.single.reminderMinutesBefore, 15);
+      expect(find.text('Reminder: 15 minutes before'), findsOneWidget);
+      expect(reminderScheduler.syncedSchedules, hasLength(1));
+      expect(
+        reminderScheduler.syncedSchedules.single.reminderMinutesBefore,
+        15,
+      );
+
+      await tap(tester, find.text('Operating Systems'));
+      await tap(tester, find.byType(DropdownButtonFormField<int?>));
+      await tap(tester, find.text('No reminder').last);
+      await tap(tester, find.text('Save changes'));
+
+      expect(schedules.records.values.single.reminderMinutesBefore, isNull);
+      expect(find.text('Reminder: 15 minutes before'), findsNothing);
+      expect(
+        reminderScheduler.syncedSchedules.last.reminderMinutesBefore,
+        isNull,
+      );
+
+      await tap(tester, find.text('Operating Systems'));
+      await tap(tester, find.byTooltip('Delete class'));
+      await tap(tester, find.text('Delete'));
+
+      expect(schedules.records, isEmpty);
+      expect(reminderScheduler.cancelledScheduleIds, hasLength(1));
+    },
+  );
 }

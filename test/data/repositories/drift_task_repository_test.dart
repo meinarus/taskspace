@@ -351,4 +351,88 @@ void main() {
       expect(await repository.watchTasks().first, hasLength(2));
     },
   );
+
+  test('Persists task reminders, clears reminder when deadline removed, and migrates version 4', () async {
+    final database = AppDatabase(
+      NativeDatabase.memory(
+        setup: (sqlite) {
+          sqlite.execute('''
+              CREATE TABLE subjects (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE);
+              CREATE TABLE folders (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE);
+              CREATE TABLE labels (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE);
+              CREATE TABLE tasks (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                due_at INTEGER,
+                priority INTEGER NOT NULL,
+                is_completed INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                completed_at INTEGER,
+                subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
+                folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL,
+                brightspace_origin TEXT,
+                brightspace_course_id TEXT,
+                brightspace_item_kind INTEGER,
+                brightspace_item_id TEXT,
+                brightspace_synced_at INTEGER
+              );
+              CREATE TABLE task_labels (
+                task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+                PRIMARY KEY (task_id, label_id)
+              );
+              CREATE TABLE class_schedules (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+                day_of_week INTEGER NOT NULL,
+                start_minutes INTEGER NOT NULL,
+                end_minutes INTEGER NOT NULL,
+                location TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+              );
+              INSERT INTO tasks VALUES (3, 'Existing v4 task', '', NULL, 1, 0, 1700000000, 1700000000, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+              PRAGMA user_version = 4;
+            ''');
+        },
+      ),
+    );
+    addTearDown(database.close);
+    final repository = DriftTaskRepository(database);
+    expect((await repository.getTask(3))!.reminderMinutesBefore, isNull);
+
+    final dueAt = DateTime(2026, 12, 5, 17, 0);
+    final id = await repository.createTask(
+      TaskDraft(
+        title: 'Task with reminder',
+        dueAt: dueAt,
+        reminderMinutesBefore: 60,
+      ),
+    );
+    expect((await repository.getTask(id))!.reminderMinutesBefore, 60);
+
+    // Removing deadline clears reminderMinutesBefore.
+    await repository.updateTask(
+      id,
+      const TaskDraft(
+        title: 'Task without deadline',
+        dueAt: null,
+        reminderMinutesBefore: 60,
+      ),
+    );
+    expect((await repository.getTask(id))!.reminderMinutesBefore, isNull);
+
+    expect(
+      () => repository.createTask(
+        TaskDraft(
+          title: 'Invalid reminder',
+          dueAt: dueAt,
+          reminderMinutesBefore: -5,
+        ),
+      ),
+      throwsArgumentError,
+    );
+  });
 }

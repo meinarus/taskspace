@@ -1,0 +1,249 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
+
+import '../../domain/models/class_schedule.dart';
+import '../../domain/models/planner_task.dart';
+import '../../domain/models/reminder.dart';
+
+abstract class ReminderScheduler {
+  Future<void> syncTaskReminder(PlannerTask task);
+  Future<void> cancelTaskReminder(int taskId);
+  Future<void> syncScheduleReminder(ClassScheduleEntry entry);
+  Future<void> cancelScheduleReminder(int scheduleId);
+  Future<void> resyncAll({
+    required List<PlannerTask> tasks,
+    required List<ClassScheduleEntry> schedules,
+  });
+}
+
+int taskNotificationId(int taskId) => (taskId & 0x3FFFFFFF) * 2;
+
+int scheduleNotificationId(int scheduleId) => (scheduleId & 0x3FFFFFFF) * 2 + 1;
+
+DateTime? computeTaskReminderTime(PlannerTask task, DateTime now) {
+  final dueAt = task.dueAt;
+  final minutesBefore = task.reminderMinutesBefore;
+  if (task.isCompleted || dueAt == null || minutesBefore == null) {
+    return null;
+  }
+  final remindAt = dueAt.subtract(Duration(minutes: minutesBefore));
+  return remindAt.isAfter(now) ? remindAt : null;
+}
+
+DateTime? computeNextClassReminderTime(ClassScheduleEntry entry, DateTime now) {
+  final minutesBefore = entry.reminderMinutesBefore;
+  if (minutesBefore == null) return null;
+  final todayStart = DateTime(now.year, now.month, now.day);
+  final daysAhead = (entry.day.isoDay - now.weekday + 7) % 7;
+  final classStart = todayStart.add(
+    Duration(days: daysAhead, minutes: entry.startMinutes),
+  );
+  var remindAt = classStart.subtract(Duration(minutes: minutesBefore));
+  while (!remindAt.isAfter(now)) {
+    remindAt = remindAt.add(const Duration(days: 7));
+  }
+  return remindAt;
+}
+
+class LocalReminderScheduler implements ReminderScheduler {
+  LocalReminderScheduler({
+    FlutterLocalNotificationsPlugin? plugin,
+    DateTime Function()? clock,
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
+       _clock = clock ?? DateTime.now;
+
+  static const _taskChannelId = 'task_reminders';
+  static const _taskChannelName = 'Task reminders';
+  static const _taskChannelDescription =
+      'Notifications for upcoming task deadlines';
+
+  static const _classChannelId = 'class_reminders';
+  static const _classChannelName = 'Class reminders';
+  static const _classChannelDescription =
+      'Weekly notifications before scheduled classes';
+
+  final FlutterLocalNotificationsPlugin _plugin;
+  final DateTime Function() _clock;
+  bool _initialized = false;
+  bool _permissionRequested = false;
+  late tz.Location _location;
+
+  static bool get _isSupportedPlatform {
+    if (kIsWeb) return false;
+    return defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS;
+  }
+
+  Future<bool> _ensureInitialized() async {
+    if (!_isSupportedPlatform) return false;
+    if (_initialized) return true;
+    tz_data.initializeTimeZones();
+    _location = _resolveLocalLocation(_clock());
+    try {
+      final initialized = await _plugin.initialize(
+        settings: const InitializationSettings(
+          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        ),
+      );
+      if (initialized != true) return false;
+      _initialized = true;
+      return true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } on Error {
+      // Unregistered plugin instances in headless tests throw LateInitializationError.
+      return false;
+    }
+  }
+
+  Future<void> _runPlugin(Future<void> Function() action) async {
+    try {
+      await action();
+    } on MissingPluginException {
+      // Headless tests and unsupported hosts do not register the plugin.
+    } on PlatformException {
+      // Ignore transient platform channel errors so task/class saves succeed.
+    } on Error {
+      // Ignore UnimplementedError / unregistered plugin Errors in tests.
+    }
+  }
+
+  static tz.Location _resolveLocalLocation(DateTime now) {
+    final targetOffset = now.timeZoneOffset;
+    final targetName = now.timeZoneName;
+    for (final location in tz.timeZoneDatabase.locations.values) {
+      final zone = location.currentTimeZone;
+      if (zone.offset == targetOffset && zone.abbreviation == targetName) {
+        return location;
+      }
+    }
+    for (final location in tz.timeZoneDatabase.locations.values) {
+      if (location.currentTimeZone.offset == targetOffset) {
+        return location;
+      }
+    }
+    return tz.UTC;
+  }
+
+  Future<AndroidScheduleMode> _androidScheduleMode() async {
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android == null) return AndroidScheduleMode.inexactAllowWhileIdle;
+    if (!_permissionRequested) {
+      _permissionRequested = true;
+      await android.requestNotificationsPermission();
+    }
+    final exactAllowed = await android.canScheduleExactNotifications();
+    return exactAllowed == true
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
+  }
+
+  tz.TZDateTime _toTzDateTime(DateTime localTime) =>
+      tz.TZDateTime.from(localTime.toUtc(), _location);
+
+  @override
+  Future<void> syncTaskReminder(PlannerTask task) async {
+    final remindAt = computeTaskReminderTime(task, _clock());
+    if (remindAt == null) {
+      await cancelTaskReminder(task.id);
+      return;
+    }
+    if (!await _ensureInitialized()) return;
+    await _runPlugin(() async {
+      final scheduleMode = await _androidScheduleMode();
+      await _plugin.zonedSchedule(
+        id: taskNotificationId(task.id),
+        title: task.title,
+        body: formatReminderOffset(task.reminderMinutesBefore),
+        scheduledDate: _toTzDateTime(remindAt),
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _taskChannelId,
+            _taskChannelName,
+            channelDescription: _taskChannelDescription,
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+        ),
+        androidScheduleMode: scheduleMode,
+      );
+    });
+  }
+
+  @override
+  Future<void> cancelTaskReminder(int taskId) async {
+    if (!await _ensureInitialized()) return;
+    await _runPlugin(() => _plugin.cancel(id: taskNotificationId(taskId)));
+  }
+
+  @override
+  Future<void> syncScheduleReminder(ClassScheduleEntry entry) async {
+    final remindAt = computeNextClassReminderTime(entry, _clock());
+    if (remindAt == null) {
+      await cancelScheduleReminder(entry.id);
+      return;
+    }
+    if (!await _ensureInitialized()) return;
+    await _runPlugin(() async {
+      final scheduleMode = await _androidScheduleMode();
+      final offsetText = formatReminderOffset(
+        entry.reminderMinutesBefore,
+        atZeroLabel: 'At class time',
+      );
+      final body = entry.location.isEmpty
+          ? offsetText
+          : '$offsetText · ${entry.location}';
+      await _plugin.zonedSchedule(
+        id: scheduleNotificationId(entry.id),
+        title: entry.subjectName,
+        body: body,
+        scheduledDate: _toTzDateTime(remindAt),
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _classChannelId,
+            _classChannelName,
+            channelDescription: _classChannelDescription,
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+        ),
+        androidScheduleMode: scheduleMode,
+        matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+      );
+    });
+  }
+
+  @override
+  Future<void> cancelScheduleReminder(int scheduleId) async {
+    if (!await _ensureInitialized()) return;
+    await _runPlugin(
+      () => _plugin.cancel(id: scheduleNotificationId(scheduleId)),
+    );
+  }
+
+  @override
+  Future<void> resyncAll({
+    required List<PlannerTask> tasks,
+    required List<ClassScheduleEntry> schedules,
+  }) async {
+    final hasAnyReminder =
+        tasks.any((t) => computeTaskReminderTime(t, _clock()) != null) ||
+        schedules.any((s) => s.reminderMinutesBefore != null);
+    if (!hasAnyReminder) return;
+    for (final task in tasks) {
+      await syncTaskReminder(task);
+    }
+    for (final entry in schedules) {
+      await syncScheduleReminder(entry);
+    }
+  }
+}

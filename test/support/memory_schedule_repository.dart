@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:taskspace/data/repositories/schedule_repository.dart';
 import 'package:taskspace/domain/models/class_schedule.dart';
+import 'package:taskspace/domain/models/reminder.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 
 import 'memory_organization_repository.dart';
@@ -84,6 +85,8 @@ class MemoryScheduleRepository implements ScheduleRepository {
       draft.endMinutes,
     );
     if (timeError != null) throw ArgumentError(timeError);
+    final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
+    if (reminderError != null) throw ArgumentError(reminderError);
   }
 
   ClassScheduleEntry _entry(
@@ -106,6 +109,7 @@ class MemoryScheduleRepository implements ScheduleRepository {
       startMinutes: draft.startMinutes,
       endMinutes: draft.endMinutes,
       location: draft.location.trim(),
+      reminderMinutesBefore: draft.reminderMinutesBefore,
       createdAt: createdAt,
       updatedAt: updatedAt,
     );

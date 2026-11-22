@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/class_schedule.dart';
+import '../../../../domain/models/reminder.dart';
 import '../view_models/schedule_providers.dart';
 import 'schedule_format.dart';
 
@@ -145,6 +146,13 @@ class _ScheduleRow extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(entry.location),
+              ),
+            if (entry.reminderMinutesBefore != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Reminder: ${formatReminderOffset(entry.reminderMinutesBefore, atZeroLabel: 'At class time')}',
+                ),
               ),
           ],
         ),

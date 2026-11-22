@@ -226,12 +226,38 @@ void main() {
 
     database = AppDatabase(NativeDatabase(file));
     addTearDown(database.close);
-    final restored = (await DriftScheduleRepository(database)
-        .getSchedule(scheduleId))!;
+    final repo = DriftScheduleRepository(database);
+    final restored = (await repo.getSchedule(scheduleId))!;
     expect(restored.subjectName, 'Software Engineering');
     expect(restored.day, Weekday.thursday);
     expect(restored.startMinutes, 14 * 60);
     expect(restored.endMinutes, 15 * 60 + 30);
     expect(restored.location, 'Lab 2');
+    expect(restored.reminderMinutesBefore, isNull);
+
+    await repo.updateSchedule(
+      scheduleId,
+      const ClassScheduleDraft(
+        subjectId: 1,
+        day: Weekday.thursday,
+        startMinutes: 14 * 60,
+        endMinutes: 15 * 60 + 30,
+        location: 'Lab 2',
+        reminderMinutesBefore: 15,
+      ),
+    );
+    expect((await repo.getSchedule(scheduleId))!.reminderMinutesBefore, 15);
+    await expectLater(
+      repo.createSchedules([
+        const ClassScheduleDraft(
+          subjectId: 1,
+          day: Weekday.friday,
+          startMinutes: 9 * 60,
+          endMinutes: 10 * 60,
+          reminderMinutesBefore: -5,
+        ),
+      ]),
+      throwsArgumentError,
+    );
   });
 }

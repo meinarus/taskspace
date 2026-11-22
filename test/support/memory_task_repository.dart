@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:taskspace/data/repositories/task_repository.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
+import 'package:taskspace/domain/models/reminder.dart';
 
 class MemoryTaskRepository implements TaskRepository {
   final records = <int, PlannerTask>{};
@@ -23,6 +24,8 @@ class MemoryTaskRepository implements TaskRepository {
   @override
   Future<int> createTask(TaskDraft draft) async {
     _checkWrite();
+    final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
+    if (reminderError != null) throw ArgumentError(reminderError);
     final id = _nextId++;
     _save(id, draft, false, null);
     return id;
@@ -31,6 +34,8 @@ class MemoryTaskRepository implements TaskRepository {
   @override
   Future<void> updateTask(int id, TaskDraft draft) async {
     _checkWrite();
+    final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
+    if (reminderError != null) throw ArgumentError(reminderError);
     final previous = records[id]!;
     _save(id, draft, previous.isCompleted, previous.completedAt);
   }
@@ -56,6 +61,7 @@ class MemoryTaskRepository implements TaskRepository {
         subjectId: previous.subjectId,
         folderId: previous.folderId,
         labelIds: previous.labelIds,
+        reminderMinutesBefore: previous.reminderMinutesBefore,
       ),
       completed,
       completed ? DateTime.now() : null,
@@ -133,6 +139,7 @@ class MemoryTaskRepository implements TaskRepository {
           subjectId: existing.subjectId,
           folderId: existing.folderId,
           labelIds: existing.labelIds,
+          reminderMinutesBefore: existing.reminderMinutesBefore,
           brightspaceOrigin: existing.brightspaceOrigin,
           brightspaceCourseId: existing.brightspaceCourseId,
           brightspaceItemKind: existing.brightspaceItemKind,
@@ -170,6 +177,9 @@ class MemoryTaskRepository implements TaskRepository {
       subjectId: draft.subjectId,
       folderId: draft.folderId,
       labelIds: List.unmodifiable(draft.labelIds),
+      reminderMinutesBefore: draft.dueAt == null
+          ? null
+          : draft.reminderMinutesBefore,
       brightspaceOrigin: previous?.brightspaceOrigin,
       brightspaceCourseId: previous?.brightspaceCourseId,
       brightspaceItemKind: previous?.brightspaceItemKind,

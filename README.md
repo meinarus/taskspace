@@ -12,14 +12,14 @@ Tasks can have one subject, one folder, and multiple labels. Open **Organize tas
 
 Open **Brightspace** from the task list to connect your school account, choose courses, and tap **Sync coursework** to import supported assignments and quizzes. Re-syncing updates existing imported tasks without creating duplicates. **Manage courses** lets you change the selection anytime. Courses do not need to be pinned in Brightspace.
 
-Open **Class schedule** from the task list to record and edit your weekly classes by subject, weekday, time range, and location.
+Open **Class schedule** from the task list or bottom navigation bar to record and edit your weekly classes by subject, weekday, time range, location, and optional reminders. Tasks with deadlines also support optional local notification reminders.
 
 The interface supports light and dark themes. The app creates and upgrades its SQLite database automatically.
 
 ## Planned features
 
 - Planner views organized by date.
-- Task and class reminders, recurring tasks, search, and filtering.
+- Recurring tasks, search, and filtering.
 - Separate Android home-screen widgets for tasks and classes.
 - Manual backup and restore.
 

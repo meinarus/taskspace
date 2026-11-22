@@ -15,6 +15,7 @@ import '../data/services/brightspace_api.dart';
 import '../data/services/brightspace_browser_session.dart';
 import '../data/services/brightspace_storage.dart';
 import '../data/services/brightspace_sync_scheduler.dart';
+import '../data/services/reminder_scheduler.dart';
 
 final databaseProvider = Provider<AppDatabase>((ref) {
   final database = AppDatabase(openDatabase());
@@ -46,4 +47,8 @@ final brightspaceBrowserSessionProvider = Provider<BrightspaceBrowserSession>(
 
 final brightspaceSyncSchedulerProvider = Provider<BrightspaceSyncScheduler>(
   (ref) => WorkmanagerBrightspaceSyncScheduler(),
+);
+
+final reminderSchedulerProvider = Provider<ReminderScheduler>(
+  (ref) => LocalReminderScheduler(),
 );

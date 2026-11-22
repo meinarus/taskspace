@@ -50,7 +50,12 @@ class TaskActions extends Notifier<AsyncValue<void>> {
   Future<int?> createTask(TaskDraft draft) async {
     state = const AsyncLoading();
     try {
-      final id = await ref.read(taskRepositoryProvider).createTask(draft);
+      final repository = ref.read(taskRepositoryProvider);
+      final id = await repository.createTask(draft);
+      final created = await repository.getTask(id);
+      if (created != null) {
+        await ref.read(reminderSchedulerProvider).syncTaskReminder(created);
+      }
       if (ref.mounted) state = const AsyncData(null);
       return id;
     } catch (error, stackTrace) {
@@ -60,13 +65,27 @@ class TaskActions extends Notifier<AsyncValue<void>> {
   }
 
   Future<bool> updateTask(int id, TaskDraft draft) =>
-      _changeTask(id, (repository) => repository.updateTask(id, draft));
+      _changeTask(id, (repository) async {
+        await repository.updateTask(id, draft);
+        final updated = await repository.getTask(id);
+        if (updated != null) {
+          await ref.read(reminderSchedulerProvider).syncTaskReminder(updated);
+        }
+      });
 
-  Future<bool> deleteTask(int id) =>
-      _changeTask(id, (repository) => repository.deleteTask(id));
+  Future<bool> deleteTask(int id) => _changeTask(id, (repository) async {
+    await repository.deleteTask(id);
+    await ref.read(reminderSchedulerProvider).cancelTaskReminder(id);
+  });
 
   Future<bool> setCompleted(int id, bool completed) =>
-      _changeTask(id, (repository) => repository.setCompleted(id, completed));
+      _changeTask(id, (repository) async {
+        await repository.setCompleted(id, completed);
+        final updated = await repository.getTask(id);
+        if (updated != null) {
+          await ref.read(reminderSchedulerProvider).syncTaskReminder(updated);
+        }
+      });
 
   Future<bool> _changeTask(
     int id,

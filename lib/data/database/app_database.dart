@@ -41,6 +41,7 @@ class Tasks extends Table {
     #id,
     onDelete: KeyAction.setNull,
   )();
+  IntColumn get reminderMinutesBefore => integer().nullable()();
   TextColumn get brightspaceOrigin => text().nullable()();
   TextColumn get brightspaceCourseId => text().nullable()();
   IntColumn get brightspaceItemKind =>
@@ -68,6 +69,7 @@ class ClassSchedules extends Table {
   IntColumn get startMinutes => integer()();
   IntColumn get endMinutes => integer()();
   TextColumn get location => text().withDefault(const Constant(''))();
+  IntColumn get reminderMinutesBefore => integer().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 }
@@ -79,7 +81,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -107,6 +109,15 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 4) {
           await migrator.createTable(classSchedules);
+        }
+        if (from < 5) {
+          await migrator.addColumn(tasks, tasks.reminderMinutesBefore);
+          if (from >= 4) {
+            await migrator.addColumn(
+              classSchedules,
+              classSchedules.reminderMinutesBefore,
+            );
+          }
         }
       });
     },
