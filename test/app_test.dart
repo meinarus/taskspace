@@ -39,6 +39,17 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byType(NavigationBar),
+        matching: find.text('Planner'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Planner'), findsOneWidget);
+    expect(find.text('No classes scheduled for this date.'), findsOneWidget);
+    expect(find.text('No tasks due on this date.'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
         matching: find.text('Schedule'),
       ),
     );
