@@ -513,6 +513,16 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
       'REFERENCES folders (id) ON DELETE SET NULL',
     ),
   );
+  static const VerificationMeta _reminderMinutesBeforeMeta =
+      const VerificationMeta('reminderMinutesBefore');
+  @override
+  late final GeneratedColumn<int> reminderMinutesBefore = GeneratedColumn<int>(
+    'reminder_minutes_before',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _brightspaceOriginMeta = const VerificationMeta(
     'brightspaceOrigin',
   );
@@ -584,6 +594,7 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
     completedAt,
     subjectId,
     folderId,
+    reminderMinutesBefore,
     brightspaceOrigin,
     brightspaceCourseId,
     brightspaceItemKind,
@@ -669,6 +680,15 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
       context.handle(
         _folderIdMeta,
         folderId.isAcceptableOrUnknown(data['folder_id']!, _folderIdMeta),
+      );
+    }
+    if (data.containsKey('reminder_minutes_before')) {
+      context.handle(
+        _reminderMinutesBeforeMeta,
+        reminderMinutesBefore.isAcceptableOrUnknown(
+          data['reminder_minutes_before']!,
+          _reminderMinutesBeforeMeta,
+        ),
       );
     }
     if (data.containsKey('brightspace_origin')) {
@@ -762,6 +782,10 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
         DriftSqlType.int,
         data['${effectivePrefix}folder_id'],
       ),
+      reminderMinutesBefore: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}reminder_minutes_before'],
+      ),
       brightspaceOrigin: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}brightspace_origin'],
@@ -816,6 +840,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
   final DateTime? completedAt;
   final int? subjectId;
   final int? folderId;
+  final int? reminderMinutesBefore;
   final String? brightspaceOrigin;
   final String? brightspaceCourseId;
   final BrightspaceItemKind? brightspaceItemKind;
@@ -833,6 +858,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     this.completedAt,
     this.subjectId,
     this.folderId,
+    this.reminderMinutesBefore,
     this.brightspaceOrigin,
     this.brightspaceCourseId,
     this.brightspaceItemKind,
@@ -864,6 +890,9 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     }
     if (!nullToAbsent || folderId != null) {
       map['folder_id'] = Variable<int>(folderId);
+    }
+    if (!nullToAbsent || reminderMinutesBefore != null) {
+      map['reminder_minutes_before'] = Variable<int>(reminderMinutesBefore);
     }
     if (!nullToAbsent || brightspaceOrigin != null) {
       map['brightspace_origin'] = Variable<String>(brightspaceOrigin);
@@ -906,6 +935,9 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       folderId: folderId == null && nullToAbsent
           ? const Value.absent()
           : Value(folderId),
+      reminderMinutesBefore: reminderMinutesBefore == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reminderMinutesBefore),
       brightspaceOrigin: brightspaceOrigin == null && nullToAbsent
           ? const Value.absent()
           : Value(brightspaceOrigin),
@@ -943,6 +975,9 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       completedAt: serializer.fromJson<DateTime?>(json['completedAt']),
       subjectId: serializer.fromJson<int?>(json['subjectId']),
       folderId: serializer.fromJson<int?>(json['folderId']),
+      reminderMinutesBefore: serializer.fromJson<int?>(
+        json['reminderMinutesBefore'],
+      ),
       brightspaceOrigin: serializer.fromJson<String?>(
         json['brightspaceOrigin'],
       ),
@@ -977,6 +1012,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       'completedAt': serializer.toJson<DateTime?>(completedAt),
       'subjectId': serializer.toJson<int?>(subjectId),
       'folderId': serializer.toJson<int?>(folderId),
+      'reminderMinutesBefore': serializer.toJson<int?>(reminderMinutesBefore),
       'brightspaceOrigin': serializer.toJson<String?>(brightspaceOrigin),
       'brightspaceCourseId': serializer.toJson<String?>(brightspaceCourseId),
       'brightspaceItemKind': serializer.toJson<int?>(
@@ -999,6 +1035,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     Value<DateTime?> completedAt = const Value.absent(),
     Value<int?> subjectId = const Value.absent(),
     Value<int?> folderId = const Value.absent(),
+    Value<int?> reminderMinutesBefore = const Value.absent(),
     Value<String?> brightspaceOrigin = const Value.absent(),
     Value<String?> brightspaceCourseId = const Value.absent(),
     Value<BrightspaceItemKind?> brightspaceItemKind = const Value.absent(),
@@ -1016,6 +1053,9 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     completedAt: completedAt.present ? completedAt.value : this.completedAt,
     subjectId: subjectId.present ? subjectId.value : this.subjectId,
     folderId: folderId.present ? folderId.value : this.folderId,
+    reminderMinutesBefore: reminderMinutesBefore.present
+        ? reminderMinutesBefore.value
+        : this.reminderMinutesBefore,
     brightspaceOrigin: brightspaceOrigin.present
         ? brightspaceOrigin.value
         : this.brightspaceOrigin,
@@ -1049,6 +1089,9 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
           : this.completedAt,
       subjectId: data.subjectId.present ? data.subjectId.value : this.subjectId,
       folderId: data.folderId.present ? data.folderId.value : this.folderId,
+      reminderMinutesBefore: data.reminderMinutesBefore.present
+          ? data.reminderMinutesBefore.value
+          : this.reminderMinutesBefore,
       brightspaceOrigin: data.brightspaceOrigin.present
           ? data.brightspaceOrigin.value
           : this.brightspaceOrigin,
@@ -1081,6 +1124,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
           ..write('completedAt: $completedAt, ')
           ..write('subjectId: $subjectId, ')
           ..write('folderId: $folderId, ')
+          ..write('reminderMinutesBefore: $reminderMinutesBefore, ')
           ..write('brightspaceOrigin: $brightspaceOrigin, ')
           ..write('brightspaceCourseId: $brightspaceCourseId, ')
           ..write('brightspaceItemKind: $brightspaceItemKind, ')
@@ -1103,6 +1147,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     completedAt,
     subjectId,
     folderId,
+    reminderMinutesBefore,
     brightspaceOrigin,
     brightspaceCourseId,
     brightspaceItemKind,
@@ -1124,6 +1169,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
           other.completedAt == this.completedAt &&
           other.subjectId == this.subjectId &&
           other.folderId == this.folderId &&
+          other.reminderMinutesBefore == this.reminderMinutesBefore &&
           other.brightspaceOrigin == this.brightspaceOrigin &&
           other.brightspaceCourseId == this.brightspaceCourseId &&
           other.brightspaceItemKind == this.brightspaceItemKind &&
@@ -1143,6 +1189,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
   final Value<DateTime?> completedAt;
   final Value<int?> subjectId;
   final Value<int?> folderId;
+  final Value<int?> reminderMinutesBefore;
   final Value<String?> brightspaceOrigin;
   final Value<String?> brightspaceCourseId;
   final Value<BrightspaceItemKind?> brightspaceItemKind;
@@ -1160,6 +1207,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     this.completedAt = const Value.absent(),
     this.subjectId = const Value.absent(),
     this.folderId = const Value.absent(),
+    this.reminderMinutesBefore = const Value.absent(),
     this.brightspaceOrigin = const Value.absent(),
     this.brightspaceCourseId = const Value.absent(),
     this.brightspaceItemKind = const Value.absent(),
@@ -1178,6 +1226,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     this.completedAt = const Value.absent(),
     this.subjectId = const Value.absent(),
     this.folderId = const Value.absent(),
+    this.reminderMinutesBefore = const Value.absent(),
     this.brightspaceOrigin = const Value.absent(),
     this.brightspaceCourseId = const Value.absent(),
     this.brightspaceItemKind = const Value.absent(),
@@ -1199,6 +1248,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     Expression<DateTime>? completedAt,
     Expression<int>? subjectId,
     Expression<int>? folderId,
+    Expression<int>? reminderMinutesBefore,
     Expression<String>? brightspaceOrigin,
     Expression<String>? brightspaceCourseId,
     Expression<int>? brightspaceItemKind,
@@ -1217,6 +1267,8 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
       if (completedAt != null) 'completed_at': completedAt,
       if (subjectId != null) 'subject_id': subjectId,
       if (folderId != null) 'folder_id': folderId,
+      if (reminderMinutesBefore != null)
+        'reminder_minutes_before': reminderMinutesBefore,
       if (brightspaceOrigin != null) 'brightspace_origin': brightspaceOrigin,
       if (brightspaceCourseId != null)
         'brightspace_course_id': brightspaceCourseId,
@@ -1240,6 +1292,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     Value<DateTime?>? completedAt,
     Value<int?>? subjectId,
     Value<int?>? folderId,
+    Value<int?>? reminderMinutesBefore,
     Value<String?>? brightspaceOrigin,
     Value<String?>? brightspaceCourseId,
     Value<BrightspaceItemKind?>? brightspaceItemKind,
@@ -1258,6 +1311,8 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
       completedAt: completedAt ?? this.completedAt,
       subjectId: subjectId ?? this.subjectId,
       folderId: folderId ?? this.folderId,
+      reminderMinutesBefore:
+          reminderMinutesBefore ?? this.reminderMinutesBefore,
       brightspaceOrigin: brightspaceOrigin ?? this.brightspaceOrigin,
       brightspaceCourseId: brightspaceCourseId ?? this.brightspaceCourseId,
       brightspaceItemKind: brightspaceItemKind ?? this.brightspaceItemKind,
@@ -1304,6 +1359,11 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     if (folderId.present) {
       map['folder_id'] = Variable<int>(folderId.value);
     }
+    if (reminderMinutesBefore.present) {
+      map['reminder_minutes_before'] = Variable<int>(
+        reminderMinutesBefore.value,
+      );
+    }
     if (brightspaceOrigin.present) {
       map['brightspace_origin'] = Variable<String>(brightspaceOrigin.value);
     }
@@ -1344,6 +1404,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
           ..write('completedAt: $completedAt, ')
           ..write('subjectId: $subjectId, ')
           ..write('folderId: $folderId, ')
+          ..write('reminderMinutesBefore: $reminderMinutesBefore, ')
           ..write('brightspaceOrigin: $brightspaceOrigin, ')
           ..write('brightspaceCourseId: $brightspaceCourseId, ')
           ..write('brightspaceItemKind: $brightspaceItemKind, ')
@@ -1835,6 +1896,16 @@ class $ClassSchedulesTable extends ClassSchedules
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _reminderMinutesBeforeMeta =
+      const VerificationMeta('reminderMinutesBefore');
+  @override
+  late final GeneratedColumn<int> reminderMinutesBefore = GeneratedColumn<int>(
+    'reminder_minutes_before',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -1865,6 +1936,7 @@ class $ClassSchedulesTable extends ClassSchedules
     startMinutes,
     endMinutes,
     location,
+    reminderMinutesBefore,
     createdAt,
     updatedAt,
   ];
@@ -1924,6 +1996,15 @@ class $ClassSchedulesTable extends ClassSchedules
         location.isAcceptableOrUnknown(data['location']!, _locationMeta),
       );
     }
+    if (data.containsKey('reminder_minutes_before')) {
+      context.handle(
+        _reminderMinutesBeforeMeta,
+        reminderMinutesBefore.isAcceptableOrUnknown(
+          data['reminder_minutes_before']!,
+          _reminderMinutesBeforeMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -1973,6 +2054,10 @@ class $ClassSchedulesTable extends ClassSchedules
         DriftSqlType.string,
         data['${effectivePrefix}location'],
       )!,
+      reminderMinutesBefore: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}reminder_minutes_before'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -1998,6 +2083,7 @@ class ClassScheduleRecord extends DataClass
   final int startMinutes;
   final int endMinutes;
   final String location;
+  final int? reminderMinutesBefore;
   final DateTime createdAt;
   final DateTime updatedAt;
   const ClassScheduleRecord({
@@ -2007,6 +2093,7 @@ class ClassScheduleRecord extends DataClass
     required this.startMinutes,
     required this.endMinutes,
     required this.location,
+    this.reminderMinutesBefore,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -2019,6 +2106,9 @@ class ClassScheduleRecord extends DataClass
     map['start_minutes'] = Variable<int>(startMinutes);
     map['end_minutes'] = Variable<int>(endMinutes);
     map['location'] = Variable<String>(location);
+    if (!nullToAbsent || reminderMinutesBefore != null) {
+      map['reminder_minutes_before'] = Variable<int>(reminderMinutesBefore);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -2032,6 +2122,9 @@ class ClassScheduleRecord extends DataClass
       startMinutes: Value(startMinutes),
       endMinutes: Value(endMinutes),
       location: Value(location),
+      reminderMinutesBefore: reminderMinutesBefore == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reminderMinutesBefore),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -2049,6 +2142,9 @@ class ClassScheduleRecord extends DataClass
       startMinutes: serializer.fromJson<int>(json['startMinutes']),
       endMinutes: serializer.fromJson<int>(json['endMinutes']),
       location: serializer.fromJson<String>(json['location']),
+      reminderMinutesBefore: serializer.fromJson<int?>(
+        json['reminderMinutesBefore'],
+      ),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -2063,6 +2159,7 @@ class ClassScheduleRecord extends DataClass
       'startMinutes': serializer.toJson<int>(startMinutes),
       'endMinutes': serializer.toJson<int>(endMinutes),
       'location': serializer.toJson<String>(location),
+      'reminderMinutesBefore': serializer.toJson<int?>(reminderMinutesBefore),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -2075,6 +2172,7 @@ class ClassScheduleRecord extends DataClass
     int? startMinutes,
     int? endMinutes,
     String? location,
+    Value<int?> reminderMinutesBefore = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => ClassScheduleRecord(
@@ -2084,6 +2182,9 @@ class ClassScheduleRecord extends DataClass
     startMinutes: startMinutes ?? this.startMinutes,
     endMinutes: endMinutes ?? this.endMinutes,
     location: location ?? this.location,
+    reminderMinutesBefore: reminderMinutesBefore.present
+        ? reminderMinutesBefore.value
+        : this.reminderMinutesBefore,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -2099,6 +2200,9 @@ class ClassScheduleRecord extends DataClass
           ? data.endMinutes.value
           : this.endMinutes,
       location: data.location.present ? data.location.value : this.location,
+      reminderMinutesBefore: data.reminderMinutesBefore.present
+          ? data.reminderMinutesBefore.value
+          : this.reminderMinutesBefore,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -2113,6 +2217,7 @@ class ClassScheduleRecord extends DataClass
           ..write('startMinutes: $startMinutes, ')
           ..write('endMinutes: $endMinutes, ')
           ..write('location: $location, ')
+          ..write('reminderMinutesBefore: $reminderMinutesBefore, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -2127,6 +2232,7 @@ class ClassScheduleRecord extends DataClass
     startMinutes,
     endMinutes,
     location,
+    reminderMinutesBefore,
     createdAt,
     updatedAt,
   );
@@ -2140,6 +2246,7 @@ class ClassScheduleRecord extends DataClass
           other.startMinutes == this.startMinutes &&
           other.endMinutes == this.endMinutes &&
           other.location == this.location &&
+          other.reminderMinutesBefore == this.reminderMinutesBefore &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -2151,6 +2258,7 @@ class ClassSchedulesCompanion extends UpdateCompanion<ClassScheduleRecord> {
   final Value<int> startMinutes;
   final Value<int> endMinutes;
   final Value<String> location;
+  final Value<int?> reminderMinutesBefore;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   const ClassSchedulesCompanion({
@@ -2160,6 +2268,7 @@ class ClassSchedulesCompanion extends UpdateCompanion<ClassScheduleRecord> {
     this.startMinutes = const Value.absent(),
     this.endMinutes = const Value.absent(),
     this.location = const Value.absent(),
+    this.reminderMinutesBefore = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
@@ -2170,6 +2279,7 @@ class ClassSchedulesCompanion extends UpdateCompanion<ClassScheduleRecord> {
     required int startMinutes,
     required int endMinutes,
     this.location = const Value.absent(),
+    this.reminderMinutesBefore = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
   }) : subjectId = Value(subjectId),
@@ -2185,6 +2295,7 @@ class ClassSchedulesCompanion extends UpdateCompanion<ClassScheduleRecord> {
     Expression<int>? startMinutes,
     Expression<int>? endMinutes,
     Expression<String>? location,
+    Expression<int>? reminderMinutesBefore,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
   }) {
@@ -2195,6 +2306,8 @@ class ClassSchedulesCompanion extends UpdateCompanion<ClassScheduleRecord> {
       if (startMinutes != null) 'start_minutes': startMinutes,
       if (endMinutes != null) 'end_minutes': endMinutes,
       if (location != null) 'location': location,
+      if (reminderMinutesBefore != null)
+        'reminder_minutes_before': reminderMinutesBefore,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
@@ -2207,6 +2320,7 @@ class ClassSchedulesCompanion extends UpdateCompanion<ClassScheduleRecord> {
     Value<int>? startMinutes,
     Value<int>? endMinutes,
     Value<String>? location,
+    Value<int?>? reminderMinutesBefore,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
   }) {
@@ -2217,6 +2331,8 @@ class ClassSchedulesCompanion extends UpdateCompanion<ClassScheduleRecord> {
       startMinutes: startMinutes ?? this.startMinutes,
       endMinutes: endMinutes ?? this.endMinutes,
       location: location ?? this.location,
+      reminderMinutesBefore:
+          reminderMinutesBefore ?? this.reminderMinutesBefore,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -2243,6 +2359,11 @@ class ClassSchedulesCompanion extends UpdateCompanion<ClassScheduleRecord> {
     if (location.present) {
       map['location'] = Variable<String>(location.value);
     }
+    if (reminderMinutesBefore.present) {
+      map['reminder_minutes_before'] = Variable<int>(
+        reminderMinutesBefore.value,
+      );
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -2261,6 +2382,7 @@ class ClassSchedulesCompanion extends UpdateCompanion<ClassScheduleRecord> {
           ..write('startMinutes: $startMinutes, ')
           ..write('endMinutes: $endMinutes, ')
           ..write('location: $location, ')
+          ..write('reminderMinutesBefore: $reminderMinutesBefore, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -2890,6 +3012,7 @@ typedef $$TasksTableCreateCompanionBuilder = TasksCompanion Function({
   Value<DateTime?> completedAt,
   Value<int?> subjectId,
   Value<int?> folderId,
+  Value<int?> reminderMinutesBefore,
   Value<String?> brightspaceOrigin,
   Value<String?> brightspaceCourseId,
   Value<BrightspaceItemKind?> brightspaceItemKind,
@@ -2908,6 +3031,7 @@ typedef $$TasksTableUpdateCompanionBuilder = TasksCompanion Function({
   Value<DateTime?> completedAt,
   Value<int?> subjectId,
   Value<int?> folderId,
+  Value<int?> reminderMinutesBefore,
   Value<String?> brightspaceOrigin,
   Value<String?> brightspaceCourseId,
   Value<BrightspaceItemKind?> brightspaceItemKind,
@@ -3023,6 +3147,11 @@ class $$TasksTableFilterComposer extends Composer<_$AppDatabase, $TasksTable> {
 
   ColumnFilters<DateTime> get completedAt => $composableBuilder(
     column: $table.completedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get reminderMinutesBefore => $composableBuilder(
+    column: $table.reminderMinutesBefore,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3178,6 +3307,11 @@ class $$TasksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get reminderMinutesBefore => $composableBuilder(
+    column: $table.reminderMinutesBefore,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get brightspaceOrigin => $composableBuilder(
     column: $table.brightspaceOrigin,
     builder: (column) => ColumnOrderings(column),
@@ -3287,6 +3421,11 @@ class $$TasksTableAnnotationComposer
 
   GeneratedColumn<DateTime> get completedAt => $composableBuilder(
     column: $table.completedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get reminderMinutesBefore => $composableBuilder(
+    column: $table.reminderMinutesBefore,
     builder: (column) => column,
   );
 
@@ -3431,6 +3570,7 @@ class $$TasksTableTableManager
                 Value<DateTime?> completedAt = const Value.absent(),
                 Value<int?> subjectId = const Value.absent(),
                 Value<int?> folderId = const Value.absent(),
+                Value<int?> reminderMinutesBefore = const Value.absent(),
                 Value<String?> brightspaceOrigin = const Value.absent(),
                 Value<String?> brightspaceCourseId = const Value.absent(),
                 Value<BrightspaceItemKind?> brightspaceItemKind =
@@ -3449,6 +3589,7 @@ class $$TasksTableTableManager
                 completedAt: completedAt,
                 subjectId: subjectId,
                 folderId: folderId,
+                reminderMinutesBefore: reminderMinutesBefore,
                 brightspaceOrigin: brightspaceOrigin,
                 brightspaceCourseId: brightspaceCourseId,
                 brightspaceItemKind: brightspaceItemKind,
@@ -3468,6 +3609,7 @@ class $$TasksTableTableManager
                 Value<DateTime?> completedAt = const Value.absent(),
                 Value<int?> subjectId = const Value.absent(),
                 Value<int?> folderId = const Value.absent(),
+                Value<int?> reminderMinutesBefore = const Value.absent(),
                 Value<String?> brightspaceOrigin = const Value.absent(),
                 Value<String?> brightspaceCourseId = const Value.absent(),
                 Value<BrightspaceItemKind?> brightspaceItemKind =
@@ -3486,6 +3628,7 @@ class $$TasksTableTableManager
                 completedAt: completedAt,
                 subjectId: subjectId,
                 folderId: folderId,
+                reminderMinutesBefore: reminderMinutesBefore,
                 brightspaceOrigin: brightspaceOrigin,
                 brightspaceCourseId: brightspaceCourseId,
                 brightspaceItemKind: brightspaceItemKind,
@@ -4167,6 +4310,7 @@ typedef $$ClassSchedulesTableCreateCompanionBuilder =
       required int startMinutes,
       required int endMinutes,
       Value<String> location,
+      Value<int?> reminderMinutesBefore,
       required DateTime createdAt,
       required DateTime updatedAt,
     });
@@ -4178,6 +4322,7 @@ typedef $$ClassSchedulesTableUpdateCompanionBuilder =
       Value<int> startMinutes,
       Value<int> endMinutes,
       Value<String> location,
+      Value<int?> reminderMinutesBefore,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
     });
@@ -4244,6 +4389,11 @@ class $$ClassSchedulesTableFilterComposer
 
   ColumnFilters<String> get location => $composableBuilder(
     column: $table.location,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get reminderMinutesBefore => $composableBuilder(
+    column: $table.reminderMinutesBefore,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4315,6 +4465,11 @@ class $$ClassSchedulesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get reminderMinutesBefore => $composableBuilder(
+    column: $table.reminderMinutesBefore,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -4376,6 +4531,11 @@ class $$ClassSchedulesTableAnnotationComposer
 
   GeneratedColumn<String> get location =>
       $composableBuilder(column: $table.location, builder: (column) => column);
+
+  GeneratedColumn<int> get reminderMinutesBefore => $composableBuilder(
+    column: $table.reminderMinutesBefore,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -4443,6 +4603,7 @@ class $$ClassSchedulesTableTableManager
                 Value<int> startMinutes = const Value.absent(),
                 Value<int> endMinutes = const Value.absent(),
                 Value<String> location = const Value.absent(),
+                Value<int?> reminderMinutesBefore = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => ClassSchedulesCompanion(
@@ -4452,6 +4613,7 @@ class $$ClassSchedulesTableTableManager
                 startMinutes: startMinutes,
                 endMinutes: endMinutes,
                 location: location,
+                reminderMinutesBefore: reminderMinutesBefore,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
               ),
@@ -4463,6 +4625,7 @@ class $$ClassSchedulesTableTableManager
                 required int startMinutes,
                 required int endMinutes,
                 Value<String> location = const Value.absent(),
+                Value<int?> reminderMinutesBefore = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
               }) => ClassSchedulesCompanion.insert(
@@ -4472,6 +4635,7 @@ class $$ClassSchedulesTableTableManager
                 startMinutes: startMinutes,
                 endMinutes: endMinutes,
                 location: location,
+                reminderMinutesBefore: reminderMinutesBefore,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
               ),

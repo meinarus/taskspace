@@ -26,6 +26,7 @@ class ClassScheduleDraft {
     required this.startMinutes,
     required this.endMinutes,
     this.location = '',
+    this.reminderMinutesBefore,
   });
 
   final int? subjectId;
@@ -33,6 +34,7 @@ class ClassScheduleDraft {
   final int startMinutes;
   final int endMinutes;
   final String location;
+  final int? reminderMinutesBefore;
 
   static String? validateSubject(int? subjectId) {
     if (subjectId == null) return 'Select a subject.';
@@ -62,6 +64,7 @@ class ClassScheduleEntry {
     required this.startMinutes,
     required this.endMinutes,
     required this.location,
+    this.reminderMinutesBefore,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -73,6 +76,7 @@ class ClassScheduleEntry {
   final int startMinutes;
   final int endMinutes;
   final String location;
+  final int? reminderMinutesBefore;
   final DateTime createdAt;
   final DateTime updatedAt;
 }

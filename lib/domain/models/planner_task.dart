@@ -19,6 +19,7 @@ class TaskDraft {
     this.subjectId,
     this.folderId,
     this.labelIds = const [],
+    this.reminderMinutesBefore,
   });
 
   final String title;
@@ -28,6 +29,7 @@ class TaskDraft {
   final int? subjectId;
   final int? folderId;
   final List<int> labelIds;
+  final int? reminderMinutesBefore;
 
   static String? validateTitle(String? title) {
     if (title == null || title.trim().isEmpty) return 'Enter a task title.';
@@ -49,6 +51,7 @@ class PlannerTask {
     this.subjectId,
     this.folderId,
     this.labelIds = const [],
+    this.reminderMinutesBefore,
     this.brightspaceOrigin,
     this.brightspaceCourseId,
     this.brightspaceItemKind,
@@ -68,6 +71,7 @@ class PlannerTask {
   final int? subjectId;
   final int? folderId;
   final List<int> labelIds;
+  final int? reminderMinutesBefore;
   final String? brightspaceOrigin;
   final String? brightspaceCourseId;
   final BrightspaceItemKind? brightspaceItemKind;

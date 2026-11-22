@@ -28,9 +28,15 @@ class ScheduleActions extends Notifier<AsyncValue<void>> {
     if (state.isLoading) return null;
     state = const AsyncLoading();
     try {
-      final ids = await ref
-          .read(scheduleRepositoryProvider)
-          .createSchedules(drafts);
+      final repository = ref.read(scheduleRepositoryProvider);
+      final scheduler = ref.read(reminderSchedulerProvider);
+      final ids = await repository.createSchedules(drafts);
+      for (final id in ids) {
+        final created = await repository.getSchedule(id);
+        if (created != null) {
+          await scheduler.syncScheduleReminder(created);
+        }
+      }
       if (ref.mounted) state = const AsyncData(null);
       return ids;
     } catch (error, stackTrace) {
@@ -40,10 +46,20 @@ class ScheduleActions extends Notifier<AsyncValue<void>> {
   }
 
   Future<bool> updateSchedule(int id, ClassScheduleDraft draft) =>
-      _changeSchedule(id, (repo) => repo.updateSchedule(id, draft));
+      _changeSchedule(id, (repo) async {
+        await repo.updateSchedule(id, draft);
+        final updated = await repo.getSchedule(id);
+        if (updated != null) {
+          await ref
+              .read(reminderSchedulerProvider)
+              .syncScheduleReminder(updated);
+        }
+      });
 
-  Future<bool> deleteSchedule(int id) =>
-      _changeSchedule(id, (repo) => repo.deleteSchedule(id));
+  Future<bool> deleteSchedule(int id) => _changeSchedule(id, (repo) async {
+    await repo.deleteSchedule(id);
+    await ref.read(reminderSchedulerProvider).cancelScheduleReminder(id);
+  });
 
   Future<bool> _changeSchedule(
     int id,
