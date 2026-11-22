@@ -16,12 +16,13 @@ Open **Brightspace** from the task list to connect your school account, choose c
 
 Open **Class schedule** from the task list or bottom navigation bar to record and edit your weekly classes by subject, weekday, time range, location, and optional reminders. Tasks with deadlines also support optional local notification reminders.
 
+Two separate Android home-screen widgets (**Upcoming Tasks** and **Class Schedule**) keep upcoming deadlines and today’s or upcoming classes visible on the home screen and open Taskspace directly to the corresponding section.
+
 The interface supports light and dark themes. The app creates and upgrades its SQLite database automatically.
 
 ## Planned features
 
 - Recurring tasks, search, and filtering.
-- Separate Android home-screen widgets for tasks and classes.
 - Manual backup and restore.
 
 ## Stack
