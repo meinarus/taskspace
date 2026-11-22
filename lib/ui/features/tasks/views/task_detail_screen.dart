@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../domain/models/reminder.dart';
 import '../view_models/task_providers.dart';
 import '../../organization/views/task_organization_summary.dart';
 import 'task_format.dart';
@@ -93,6 +94,12 @@ class TaskDetailScreen extends ConsumerWidget {
                     Text('Deadline', style: theme.textTheme.labelLarge),
                     const SizedBox(height: 4),
                     Text(formatDeadline(context, task.dueAt)),
+                    if (task.reminderMinutesBefore != null) ...[
+                      const SizedBox(height: 20),
+                      Text('Reminder', style: theme.textTheme.labelLarge),
+                      const SizedBox(height: 4),
+                      Text(formatReminderOffset(task.reminderMinutesBefore)),
+                    ],
                     const SizedBox(height: 20),
                     Text('Priority', style: theme.textTheme.labelLarge),
                     const SizedBox(height: 4),

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/planner_task.dart';
+import '../../../../domain/models/reminder.dart';
 import '../../organization/views/task_organization_badges.dart';
 import '../view_models/task_providers.dart';
 import 'task_format.dart';
@@ -71,6 +72,13 @@ class TaskListTile extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text('Brightspace · ${task.brightspaceItemKind!.label}'),
+              ),
+            if (!task.isCompleted && task.reminderMinutesBefore != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Reminder: ${formatReminderOffset(task.reminderMinutesBefore)}',
+                ),
               ),
             TaskOrganizationBadges(task: task),
           ],

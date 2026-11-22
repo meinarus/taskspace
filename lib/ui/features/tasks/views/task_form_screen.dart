@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/planner_task.dart';
+import '../../../../domain/models/reminder.dart';
 import '../../../../domain/models/task_organization.dart';
 import '../../organization/view_models/organization_providers.dart';
 import '../../organization/views/task_organization_fields.dart';
@@ -29,6 +30,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
   int? _subjectId;
   int? _folderId;
   late Set<int> _labelIds;
+  int? _reminderMinutesBefore;
 
   @override
   void initState() {
@@ -40,6 +42,9 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     _subjectId = widget.task?.subjectId;
     _folderId = widget.task?.folderId;
     _labelIds = {...?widget.task?.labelIds};
+    _reminderMinutesBefore = widget.task?.dueAt == null
+        ? null
+        : widget.task?.reminderMinutesBefore;
     final group = widget.initialGroup;
     if (widget.task == null && group != null) {
       switch (group.kind) {
@@ -120,6 +125,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
       labelIds: _labelIds
           .where((id) => catalog.nameOf(OrganizationKind.label, id) != null)
           .toList(),
+      reminderMinutesBefore: _dueAt == null ? null : _reminderMinutesBefore,
     );
     final actions = ref.read(taskActionsProvider.notifier);
     int? id;
@@ -152,135 +158,188 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
               constraints: const BoxConstraints(maxWidth: 640),
               child: Form(
                 key: _formKey,
-                child: ListView(
+                child: SingleChildScrollView(
                   padding: const EdgeInsets.all(24),
-                  children: [
-                    TextFormField(
-                      key: const ValueKey('task-title'),
-                      controller: _title,
-                      enabled: !saving,
-                      decoration: const InputDecoration(
-                        labelText: 'Title',
-                        hintText: 'What do you need to do?',
-                        border: OutlineInputBorder(),
-                      ),
-                      textCapitalization: TextCapitalization.sentences,
-                      textInputAction: TextInputAction.next,
-                      validator: TaskDraft.validateTitle,
-                    ),
-                    const SizedBox(height: 24),
-                    DropdownButtonFormField<TaskPriority>(
-                      initialValue: _priority,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Priority',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: TaskPriority.values
-                          .map(
-                            (priority) => DropdownMenuItem(
-                              value: priority,
-                              child: Text(priority.label),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: saving
-                          ? null
-                          : (value) => setState(() => _priority = value!),
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      'Deadline',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(formatDeadline(context, _dueAt)),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: saving ? null : _pickDate,
-                          icon: const Icon(Icons.calendar_today_outlined),
-                          label: Text(
-                            _dueAt == null ? 'Add date' : 'Change date',
-                          ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextFormField(
+                        key: const ValueKey('task-title'),
+                        controller: _title,
+                        enabled: !saving,
+                        decoration: const InputDecoration(
+                          labelText: 'Title',
+                          hintText: 'What do you need to do?',
+                          border: OutlineInputBorder(),
                         ),
-                        if (_dueAt != null) ...[
-                          OutlinedButton.icon(
-                            onPressed: saving ? null : _pickTime,
-                            icon: const Icon(Icons.schedule),
-                            label: const Text('Change time'),
-                          ),
-                          TextButton(
-                            onPressed: saving
-                                ? null
-                                : () => setState(() => _dueAt = null),
-                            child: const Text('Remove deadline'),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    TaskOrganizationFields(
-                      subjectId: _subjectId,
-                      folderId: _folderId,
-                      labelIds: _labelIds,
-                      enabled: !saving,
-                      onSubjectChanged: (value) =>
-                          setState(() => _subjectId = value),
-                      onFolderChanged: (value) =>
-                          setState(() => _folderId = value),
-                      onLabelChanged: (id, selected) => setState(() {
-                        if (selected) {
-                          _labelIds.add(id);
-                        } else {
-                          _labelIds.remove(id);
-                        }
-                      }),
-                    ),
-                    const SizedBox(height: 24),
-                    TextFormField(
-                      key: const ValueKey('task-notes'),
-                      controller: _notes,
-                      enabled: !saving,
-                      minLines: 4,
-                      maxLines: 8,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(
-                        labelText: 'Notes',
-                        border: OutlineInputBorder(),
-                        alignLabelWithHint: true,
+                        textCapitalization: TextCapitalization.sentences,
+                        textInputAction: TextInputAction.next,
+                        validator: TaskDraft.validateTitle,
                       ),
-                    ),
-                    const SizedBox(height: 24),
-                    if (_saveAttempted && saveState.hasError) ...[
+                      const SizedBox(height: 24),
+                      DropdownButtonFormField<TaskPriority>(
+                        initialValue: _priority,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Priority',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: TaskPriority.values
+                            .map(
+                              (priority) => DropdownMenuItem(
+                                value: priority,
+                                child: Text(priority.label),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: saving
+                            ? null
+                            : (value) => setState(() => _priority = value!),
+                      ),
+                      const SizedBox(height: 24),
                       Text(
-                        'Could not save the task. Try again.',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
+                        'Deadline',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(formatDeadline(context, _dueAt)),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: saving ? null : _pickDate,
+                            icon: const Icon(Icons.calendar_today_outlined),
+                            label: Text(
+                              _dueAt == null ? 'Add date' : 'Change date',
+                            ),
+                          ),
+                          if (_dueAt != null) ...[
+                            OutlinedButton.icon(
+                              onPressed: saving ? null : _pickTime,
+                              icon: const Icon(Icons.schedule),
+                              label: const Text('Change time'),
+                            ),
+                            TextButton(
+                              onPressed: saving
+                                  ? null
+                                  : () => setState(() {
+                                      _dueAt = null;
+                                      _reminderMinutesBefore = null;
+                                    }),
+                              child: const Text('Remove deadline'),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 16),
-                    ],
-                    FilledButton.icon(
-                      onPressed: saving || !organizationReady ? null : _save,
-                      icon: saving
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.check),
-                      label: Text(
-                        saving
-                            ? 'Saving…'
-                            : widget.task == null
-                            ? 'Create task'
-                            : 'Save changes',
+                      DropdownButtonFormField<int?>(
+                        key: ValueKey((
+                          'task-reminder',
+                          _dueAt != null,
+                          _reminderMinutesBefore,
+                        )),
+                        initialValue: _dueAt == null
+                            ? null
+                            : _reminderMinutesBefore,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Reminder',
+                          border: const OutlineInputBorder(),
+                          helperText: _dueAt == null
+                              ? 'Set a deadline to enable a reminder.'
+                              : null,
+                        ),
+                        items: [
+                          const DropdownMenuItem<int?>(
+                            value: null,
+                            child: Text('No reminder'),
+                          ),
+                          for (final minutes in taskReminderPresets)
+                            DropdownMenuItem<int?>(
+                              value: minutes,
+                              child: Text(formatReminderOffset(minutes)),
+                            ),
+                          if (_reminderMinutesBefore != null &&
+                              !taskReminderPresets.contains(
+                                _reminderMinutesBefore,
+                              ))
+                            DropdownMenuItem<int?>(
+                              value: _reminderMinutesBefore,
+                              child: Text(
+                                formatReminderOffset(_reminderMinutesBefore),
+                              ),
+                            ),
+                        ],
+                        onChanged: saving || _dueAt == null
+                            ? null
+                            : (value) => setState(
+                                () => _reminderMinutesBefore = value,
+                              ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 24),
+                      TaskOrganizationFields(
+                        subjectId: _subjectId,
+                        folderId: _folderId,
+                        labelIds: _labelIds,
+                        enabled: !saving,
+                        onSubjectChanged: (value) =>
+                            setState(() => _subjectId = value),
+                        onFolderChanged: (value) =>
+                            setState(() => _folderId = value),
+                        onLabelChanged: (id, selected) => setState(() {
+                          if (selected) {
+                            _labelIds.add(id);
+                          } else {
+                            _labelIds.remove(id);
+                          }
+                        }),
+                      ),
+                      const SizedBox(height: 24),
+                      TextFormField(
+                        key: const ValueKey('task-notes'),
+                        controller: _notes,
+                        enabled: !saving,
+                        minLines: 4,
+                        maxLines: 8,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: const InputDecoration(
+                          labelText: 'Notes',
+                          border: OutlineInputBorder(),
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      if (_saveAttempted && saveState.hasError) ...[
+                        Text(
+                          'Could not save the task. Try again.',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      FilledButton.icon(
+                        onPressed: saving || !organizationReady ? null : _save,
+                        icon: saving
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.check),
+                        label: Text(
+                          saving
+                              ? 'Saving…'
+                              : widget.task == null
+                              ? 'Create task'
+                              : 'Save changes',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
