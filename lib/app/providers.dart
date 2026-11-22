@@ -15,6 +15,7 @@ import '../data/services/brightspace_api.dart';
 import '../data/services/brightspace_browser_session.dart';
 import '../data/services/brightspace_storage.dart';
 import '../data/services/brightspace_sync_scheduler.dart';
+import '../data/services/home_widget_updater.dart';
 import '../data/services/reminder_scheduler.dart';
 
 final databaseProvider = Provider<AppDatabase>((ref) {
@@ -51,4 +52,8 @@ final brightspaceSyncSchedulerProvider = Provider<BrightspaceSyncScheduler>(
 
 final reminderSchedulerProvider = Provider<ReminderScheduler>(
   (ref) => LocalReminderScheduler(),
+);
+
+final homeWidgetUpdaterProvider = Provider<HomeWidgetUpdater>(
+  (ref) => LocalHomeWidgetUpdater(),
 );

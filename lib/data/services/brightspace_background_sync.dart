@@ -8,10 +8,13 @@ import '../../domain/models/brightspace_coursework.dart';
 import '../database/app_database.dart';
 import '../database/database_connection.dart';
 import '../repositories/brightspace_repository.dart';
+import '../repositories/drift_organization_repository.dart';
+import '../repositories/drift_schedule_repository.dart';
 import '../repositories/drift_task_repository.dart';
 import '../repositories/task_repository.dart';
 import 'brightspace_api.dart';
 import 'brightspace_storage.dart';
+import 'home_widget_updater.dart';
 
 class BrightspaceSyncOutcome {
   const BrightspaceSyncOutcome({this.summary, this.retryLater = false});
@@ -75,10 +78,17 @@ void brightspaceWorkmanagerDispatcher() {
         storage: SecureBrightspaceStorage(),
       );
       final tasks = DriftTaskRepository(database);
+      final schedules = DriftScheduleRepository(database);
+      final organization = DriftOrganizationRepository(database);
       await runBrightspaceCourseworkSync(
         brightspace: brightspace,
         tasks: tasks,
         requireAutoSyncEnabled: true,
+      );
+      await LocalHomeWidgetUpdater().updateWidgets(
+        tasks: await tasks.watchTasks().first,
+        schedules: await schedules.watchSchedules().first,
+        catalog: await organization.watchCatalog().first,
       );
       return true;
     } on BrightspaceException catch (error) {
