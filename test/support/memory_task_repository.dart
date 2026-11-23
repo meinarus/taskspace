@@ -189,5 +189,16 @@ class MemoryTaskRepository implements TaskRepository {
     _changes.add(records.values.toList());
   }
 
+  void replaceAll(List<PlannerTask> items) {
+    records.clear();
+    var maxId = 0;
+    for (final task in items) {
+      records[task.id] = task;
+      if (task.id > maxId) maxId = task.id;
+    }
+    if (maxId >= _nextId) _nextId = maxId + 1;
+    _changes.add(records.values.toList());
+  }
+
   Future<void> close() => _changes.close();
 }
