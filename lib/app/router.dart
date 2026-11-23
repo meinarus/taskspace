@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../domain/models/task_organization.dart';
+import '../ui/features/backup/views/backup_screen.dart';
 import '../ui/features/brightspace/views/brightspace_courses_screen.dart';
 import '../ui/features/brightspace/views/brightspace_login_screen.dart';
 import '../ui/features/brightspace/views/brightspace_screen.dart';
@@ -114,6 +115,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        path: '/backup',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const BackupScreen(),
       ),
       GoRoute(
         path: '/brightspace',
