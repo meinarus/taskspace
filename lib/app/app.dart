@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/services/home_widget_updater.dart';
 import '../ui/core/theme/app_theme.dart';
 import '../ui/features/brightspace/view_models/brightspace_providers.dart';
+import '../ui/features/organization/view_models/organization_providers.dart';
 import '../ui/features/schedule/view_models/schedule_providers.dart';
 import '../ui/features/tasks/view_models/task_providers.dart';
 import 'providers.dart';
@@ -20,22 +22,34 @@ class TaskspaceApp extends ConsumerStatefulWidget {
 class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
     with WidgetsBindingObserver {
   bool _syncedStartupReminders = false;
+  StreamSubscription<Uri?>? _widgetClickSubscription;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    Future.microtask(() {
-      if (mounted) {
-        unawaited(ref.read(brightspaceActionsProvider.notifier).autoSync());
-      }
+    Future.microtask(() async {
+      if (!mounted) return;
+      unawaited(ref.read(brightspaceActionsProvider.notifier).autoSync());
+      _syncPlannerServicesIfReady();
+      final updater = ref.read(homeWidgetUpdaterProvider);
+      _widgetClickSubscription = updater.widgetClicks.listen(_handleWidgetUri);
+      final initialUri = await updater.initiallyLaunchedUri();
+      if (mounted) _handleWidgetUri(initialUri);
     });
   }
 
   @override
   void dispose() {
+    unawaited(_widgetClickSubscription?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _handleWidgetUri(Uri? uri) {
+    final route = routePathFromWidgetUri(uri);
+    if (route == null || !mounted) return;
+    ref.read(routerProvider).go(route);
   }
 
   @override
@@ -45,23 +59,33 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
     }
   }
 
-  void _syncRemindersIfReady() {
-    if (_syncedStartupReminders) return;
+  void _syncPlannerServicesIfReady() {
     final tasks = ref.read(tasksProvider).asData?.value;
     final schedules = ref.read(schedulesProvider).asData?.value;
     if (tasks == null || schedules == null) return;
-    _syncedStartupReminders = true;
+    final catalog =
+        tasks.any((task) => !task.isCompleted && task.subjectId != null)
+        ? ref.read(organizationCatalogProvider).asData?.value
+        : null;
+    if (!_syncedStartupReminders) {
+      _syncedStartupReminders = true;
+      unawaited(
+        ref
+            .read(reminderSchedulerProvider)
+            .resyncAll(tasks: tasks, schedules: schedules),
+      );
+    }
     unawaited(
       ref
-          .read(reminderSchedulerProvider)
-          .resyncAll(tasks: tasks, schedules: schedules),
+          .read(homeWidgetUpdaterProvider)
+          .updateWidgets(tasks: tasks, schedules: schedules, catalog: catalog),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(tasksProvider, (_, _) => _syncRemindersIfReady());
-    ref.listen(schedulesProvider, (_, _) => _syncRemindersIfReady());
+    ref.listen(tasksProvider, (_, _) => _syncPlannerServicesIfReady());
+    ref.listen(schedulesProvider, (_, _) => _syncPlannerServicesIfReady());
     return MaterialApp.router(
       title: 'Taskspace',
       debugShowCheckedModeBanner: false,
