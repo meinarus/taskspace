@@ -18,12 +18,13 @@ Open **Class schedule** from the task list or bottom navigation bar to record an
 
 Two separate Android home-screen widgets (**Upcoming Tasks** and **Class Schedule**) keep upcoming deadlines and today’s or upcoming classes visible on the home screen and open Taskspace directly to the corresponding section.
 
+Open **Backup and restore** from the home screen to export your tasks, organization groups, and class schedules to a JSON file (excluding Brightspace session credentials) or restore from a saved backup.
+
 The interface supports light and dark themes. The app creates and upgrades its SQLite database automatically.
 
 ## Planned features
 
 - Recurring tasks, search, and filtering.
-- Manual backup and restore.
 
 ## Stack
 
@@ -98,6 +99,7 @@ lib/
     core/theme/         Shared Material theme
     features/tasks/     Task list, details, forms, and state management
     features/home/      Home overview for today's classes and deadlines
+    features/backup/    Manual JSON backup export and restore
     features/planner/   Date-organized day calendar and week agenda views
     features/organization/  Subjects, folders, labels, and group views
     features/brightspace/   Account connection, course selection, and coursework sync
