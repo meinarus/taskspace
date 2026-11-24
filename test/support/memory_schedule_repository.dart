@@ -115,5 +115,16 @@ class MemoryScheduleRepository implements ScheduleRepository {
     );
   }
 
+  void replaceAll(List<ClassScheduleEntry> items) {
+    records.clear();
+    var maxId = 0;
+    for (final entry in items) {
+      records[entry.id] = entry;
+      if (entry.id > maxId) maxId = entry.id;
+    }
+    if (maxId >= _nextId) _nextId = maxId + 1;
+    _changes.add(_sorted);
+  }
+
   Future<void> close() => _changes.close();
 }

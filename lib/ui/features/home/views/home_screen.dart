@@ -23,6 +23,11 @@ class HomeScreen extends ConsumerWidget {
         title: const Text('Home'),
         actions: [
           IconButton(
+            tooltip: 'Backup and restore',
+            icon: const Icon(Icons.backup_outlined),
+            onPressed: () => context.push('/backup'),
+          ),
+          IconButton(
             tooltip: 'Brightspace',
             icon: const Icon(Icons.school_outlined),
             onPressed: () => context.push('/brightspace'),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/database/app_database.dart';
 import '../data/database/database_connection.dart';
+import '../data/repositories/backup_repository.dart';
 import '../data/repositories/brightspace_repository.dart';
 import '../data/repositories/drift_organization_repository.dart';
 import '../data/repositories/drift_schedule_repository.dart';
@@ -11,6 +12,7 @@ import '../data/repositories/drift_task_repository.dart';
 import '../data/repositories/organization_repository.dart';
 import '../data/repositories/schedule_repository.dart';
 import '../data/repositories/task_repository.dart';
+import '../data/services/backup_file_service.dart';
 import '../data/services/brightspace_api.dart';
 import '../data/services/brightspace_browser_session.dart';
 import '../data/services/brightspace_storage.dart';
@@ -56,4 +58,12 @@ final reminderSchedulerProvider = Provider<ReminderScheduler>(
 
 final homeWidgetUpdaterProvider = Provider<HomeWidgetUpdater>(
   (ref) => LocalHomeWidgetUpdater(),
+);
+
+final backupRepositoryProvider = Provider<BackupRepository>((ref) {
+  return DriftBackupRepository(ref.watch(databaseProvider));
+});
+
+final backupFileServiceProvider = Provider<BackupFileService>(
+  (ref) => AndroidBackupFileService(),
 );

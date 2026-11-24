@@ -66,5 +66,18 @@ class MemoryOrganizationRepository implements OrganizationRepository {
     _changes.add(catalog);
   }
 
+  void replaceAll(List<OrganizationItem> items) {
+    for (final kind in OrganizationKind.values) {
+      _items[kind]!.clear();
+    }
+    var maxId = 0;
+    for (final item in items) {
+      _items[item.kind]![item.id] = item;
+      if (item.id > maxId) maxId = item.id;
+    }
+    if (maxId >= _nextId) _nextId = maxId + 1;
+    _changes.add(catalog);
+  }
+
   Future<void> close() => _changes.close();
 }
