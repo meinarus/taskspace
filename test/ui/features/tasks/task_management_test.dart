@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
+import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/organization/view_models/organization_providers.dart';
@@ -16,6 +17,7 @@ Future<void> launchApp(
   WidgetTester tester,
   MemoryTaskRepository repository, {
   FakeReminderScheduler? reminderScheduler,
+  OrganizationCatalog catalog = const OrganizationCatalog(),
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -23,7 +25,7 @@ Future<void> launchApp(
         taskRepositoryProvider.overrideWithValue(repository),
         schedulesProvider.overrideWith((ref) => Stream.value(const [])),
         organizationCatalogProvider.overrideWith(
-          (ref) => Stream.value(const OrganizationCatalog()),
+          (ref) => Stream.value(catalog),
         ),
         if (reminderScheduler != null)
           reminderSchedulerProvider.overrideWithValue(reminderScheduler),
@@ -79,6 +81,104 @@ void main() {
   tearDown(() async {
     await repository.close();
   });
+
+  testWidgets(
+    'Combines title search and filters for manual and Brightspace tasks',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const catalog = OrganizationCatalog([
+        OrganizationItem(
+          id: 1,
+          name: 'Biology',
+          kind: OrganizationKind.subject,
+        ),
+        OrganizationItem(
+          id: 2,
+          name: 'Chemistry',
+          kind: OrganizationKind.subject,
+        ),
+      ]);
+      final pending = await repository.createTask(
+        const TaskDraft(
+          title: 'Cell report',
+          subjectId: 1,
+          priority: TaskPriority.high,
+        ),
+      );
+      final completed = await repository.createTask(
+        const TaskDraft(
+          title: 'Cell notes',
+          subjectId: 1,
+          priority: TaskPriority.high,
+        ),
+      );
+      await repository.setCompleted(completed, true);
+      await repository.createTask(
+        const TaskDraft(
+          title: 'Cell outline',
+          subjectId: 1,
+          priority: TaskPriority.low,
+        ),
+      );
+      await repository.createTask(
+        const TaskDraft(
+          title: 'Cell discussion',
+          subjectId: 2,
+          priority: TaskPriority.high,
+        ),
+      );
+      await repository.createTask(
+        const TaskDraft(
+          title: 'Read textbook',
+          notes: 'Cell',
+          subjectId: 1,
+          priority: TaskPriority.high,
+        ),
+      );
+      await repository.syncBrightspaceCoursework('https://school.example', [
+        const BrightspaceCourseworkItem(
+          courseId: '30',
+          courseName: 'Biology',
+          itemId: '1',
+          kind: BrightspaceItemKind.quiz,
+          title: 'Cell quiz',
+        ),
+      ], DateTime(2026, 11, 25));
+
+      await launchApp(tester, repository, catalog: catalog);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search tasks'),
+        '  CELL  ',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Cell quiz'), findsOneWidget);
+      expect(find.text('Read textbook'), findsNothing);
+
+      await tester.tap(find.byTooltip('Filter tasks'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'All subjects');
+      await tapText(tester, 'Biology');
+      await tapText(tester, 'All priorities');
+      await tapText(tester, 'High');
+      await tapText(tester, 'All statuses');
+      await tapText(tester, 'Pending');
+      await tapText(tester, 'Apply');
+      expect(find.text('Cell report'), findsOneWidget);
+      expect(find.text('Cell notes'), findsNothing);
+      expect(find.text('Cell outline'), findsNothing);
+      expect(find.text('Cell discussion'), findsNothing);
+      expect(find.text('Cell quiz'), findsNothing);
+
+      await repository.setCompleted(pending, true);
+      await tester.pumpAndSettle();
+      expect(find.text('No matching tasks'), findsOneWidget);
+      await tapText(tester, 'Clear search and filters');
+      expect(find.text('No matching tasks'), findsNothing);
+      expect(find.byTooltip('Filter tasks'), findsOneWidget);
+      expect(find.text('Cell report'), findsOneWidget);
+    },
+  );
 
   testWidgets('Creates, edits, completes, reopens, and deletes a task', (
     tester,
