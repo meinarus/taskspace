@@ -24,9 +24,7 @@ The interface supports light and dark themes. The app creates and upgrades its S
 
 In **Tasks**, search by title or filter by subject, priority, and completion status. You can use search and filters together.
 
-## Planned features
-
-- Recurring tasks.
+Set a deadline on a manual task to make it repeat daily, weekly, or monthly. Completing it adds the next pending task and keeps the completed one in your history. If you finish late, Taskspace skips missed dates. To stop repeating, edit the pending task and choose **Does not repeat**.
 
 ## Stack
 

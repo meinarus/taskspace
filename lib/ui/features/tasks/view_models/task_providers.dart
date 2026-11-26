@@ -80,10 +80,15 @@ class TaskActions extends Notifier<AsyncValue<void>> {
 
   Future<bool> setCompleted(int id, bool completed) =>
       _changeTask(id, (repository) async {
-        await repository.setCompleted(id, completed);
+        final scheduler = ref.read(reminderSchedulerProvider);
+        final nextId = await repository.setCompleted(id, completed);
         final updated = await repository.getTask(id);
         if (updated != null) {
-          await ref.read(reminderSchedulerProvider).syncTaskReminder(updated);
+          await scheduler.syncTaskReminder(updated);
+        }
+        if (nextId != null) {
+          final next = await repository.getTask(nextId);
+          if (next != null) await scheduler.syncTaskReminder(next);
         }
       });
 

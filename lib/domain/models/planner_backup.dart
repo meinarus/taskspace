@@ -29,6 +29,8 @@ class BackupTaskRecord {
     required this.folderId,
     required this.labelIds,
     required this.reminderMinutesBefore,
+    this.repeat,
+    this.repeatDay,
     this.brightspaceOrigin,
     this.brightspaceCourseId,
     this.brightspaceItemKind,
@@ -49,6 +51,8 @@ class BackupTaskRecord {
   final int? folderId;
   final List<int> labelIds;
   final int? reminderMinutesBefore;
+  final TaskRepeat? repeat;
+  final int? repeatDay;
   final String? brightspaceOrigin;
   final String? brightspaceCourseId;
   final BrightspaceItemKind? brightspaceItemKind;
@@ -69,6 +73,8 @@ class BackupTaskRecord {
     'folderId': folderId,
     'labelIds': labelIds,
     'reminderMinutesBefore': reminderMinutesBefore,
+    'repeat': repeat?.name,
+    'repeatDay': repeatDay,
     'brightspaceOrigin': brightspaceOrigin,
     'brightspaceCourseId': brightspaceCourseId,
     'brightspaceItemKind': brightspaceItemKind?.name,
@@ -140,7 +146,7 @@ class PlannerBackup {
        schedules = List.unmodifiable(schedules);
 
   static const formatId = 'taskspace.backup';
-  static const currentVersion = 1;
+  static const currentVersion = 2;
 
   final DateTime exportedAt;
   final List<OrganizationItem> subjects;
@@ -170,6 +176,8 @@ class PlannerBackup {
         folderId: task.folderId,
         labelIds: task.labelIds,
         reminderMinutesBefore: task.reminderMinutesBefore,
+        repeat: task.repeat,
+        repeatDay: task.repeatDay,
         brightspaceOrigin: task.brightspaceOrigin,
         brightspaceCourseId: task.brightspaceCourseId,
         brightspaceItemKind: task.brightspaceItemKind,
@@ -242,7 +250,7 @@ class PlannerBackup {
       );
     }
     final version = decoded['version'];
-    if (version is! int || version != currentVersion) {
+    if (version is! int || (version != 1 && version != currentVersion)) {
       throw const PlannerBackupException(
         'This Taskspace backup version is not supported.',
       );
@@ -262,6 +270,7 @@ class PlannerBackup {
 
     final tasks = _parseTasks(
       decoded['tasks'],
+      version: version,
       subjectIds: subjectIds,
       folderIds: folderIds,
       validLabelIds: labelIds,
@@ -322,6 +331,7 @@ class PlannerBackup {
 
   static List<BackupTaskRecord> _parseTasks(
     Object? raw, {
+    required int version,
     required Set<int> subjectIds,
     required Set<int> folderIds,
     required Set<int> validLabelIds,
@@ -451,6 +461,23 @@ class PlannerBackup {
         );
       }
 
+      final repeatName = version == 1 ? null : entry['repeat'];
+      final repeat = TaskRepeat.values
+          .where((value) => value.name == repeatName)
+          .firstOrNull;
+      final repeatDay = version == 1
+          ? null
+          : _optionalInt(entry['repeatDay'], 'repeatDay');
+      if ((repeatName != null &&
+              (repeat == null || dueAt == null || isCompleted || hasAnyBs)) ||
+          (repeat == TaskRepeat.monthly
+              ? repeatDay == null || repeatDay < 1 || repeatDay > 31
+              : repeatDay != null)) {
+        throw const PlannerBackupException(
+          'Backup contains an invalid task repeat schedule.',
+        );
+      }
+
       tasks.add(
         BackupTaskRecord(
           id: id,
@@ -466,6 +493,8 @@ class PlannerBackup {
           folderId: folderId,
           labelIds: List.unmodifiable(labelIds),
           reminderMinutesBefore: dueAt == null ? null : reminderMinutesBefore,
+          repeat: repeat,
+          repeatDay: repeatDay,
           brightspaceOrigin: origin,
           brightspaceCourseId: courseId,
           brightspaceItemKind: itemKind,

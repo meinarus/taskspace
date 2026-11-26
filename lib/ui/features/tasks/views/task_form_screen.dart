@@ -37,6 +37,11 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
   int? _folderId;
   late Set<int> _labelIds;
   int? _reminderMinutesBefore;
+  TaskRepeat? _repeat;
+
+  bool get _canRepeat =>
+      widget.task?.isCompleted != true &&
+      widget.task?.isBrightspaceImported != true;
 
   @override
   void initState() {
@@ -51,6 +56,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     _reminderMinutesBefore = widget.task?.dueAt == null
         ? null
         : widget.task?.reminderMinutesBefore;
+    _repeat = widget.task?.repeat;
     final group = widget.initialGroup;
     if (widget.task == null && group != null) {
       switch (group.kind) {
@@ -132,6 +138,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
           .where((id) => catalog.nameOf(OrganizationKind.label, id) != null)
           .toList(),
       reminderMinutesBefore: _dueAt == null ? null : _reminderMinutesBefore,
+      repeat: _canRepeat && _dueAt != null ? _repeat : null,
     );
     final actions = ref.read(taskActionsProvider.notifier);
     int? id;
@@ -233,6 +240,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                                   : () => setState(() {
                                       _dueAt = null;
                                       _reminderMinutesBefore = null;
+                                      _repeat = null;
                                     }),
                               child: const Text('Remove deadline'),
                             ),
@@ -284,6 +292,33 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                                 () => _reminderMinutesBefore = value,
                               ),
                       ),
+                      if (_canRepeat && _dueAt != null) ...[
+                        const SizedBox(height: 16),
+                        DropdownButtonFormField<TaskRepeat>(
+                          key: const ValueKey('task-repeat'),
+                          initialValue: _repeat,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Repeat',
+                            border: OutlineInputBorder(),
+                            helperText: 'The next task appears when you complete this one.',
+                            helperMaxLines: 3,
+                          ),
+                          items: [
+                            const DropdownMenuItem<TaskRepeat>(
+                              child: Text('Does not repeat'),
+                            ),
+                            for (final repeat in TaskRepeat.values)
+                              DropdownMenuItem(
+                                value: repeat,
+                                child: Text(repeat.label),
+                              ),
+                          ],
+                          onChanged: saving
+                              ? null
+                              : (value) => setState(() => _repeat = value),
+                        ),
+                      ],
                       const SizedBox(height: 24),
                       TaskOrganizationFields(
                         subjectId: _subjectId,
