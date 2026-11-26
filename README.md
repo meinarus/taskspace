@@ -22,9 +22,11 @@ Open **Backup and restore** from the home screen to export your tasks, organizat
 
 The interface supports light and dark themes. The app creates and upgrades its SQLite database automatically.
 
+In **Tasks**, search by title or filter by subject, priority, and completion status. You can use search and filters together.
+
 ## Planned features
 
-- Recurring tasks, search, and filtering.
+- Recurring tasks.
 
 ## Stack
 
