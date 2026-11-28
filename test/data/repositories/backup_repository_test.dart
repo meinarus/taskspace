@@ -60,6 +60,14 @@ void main() {
       ],
     };
 
+    test('parses a version 1 backup without a repeat rule', () {
+      final oldBackup = validJson()..['version'] = 1;
+      expect(
+        PlannerBackup.parseJson(jsonEncode(oldBackup)).tasks.single.repeat,
+        isNull,
+      );
+    });
+
     test('parses a valid backup JSON document', () {
       final parsed = PlannerBackup.parseJson(jsonEncode(validJson()));
       expect(parsed.subjects.single.name, 'Math');
@@ -111,6 +119,29 @@ void main() {
         throwsA(isA<PlannerBackupException>()),
       );
     });
+  });
+
+  test('Restores a repeating task and its original monthly day', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final tasks = DriftTaskRepository(database);
+    final backups = DriftBackupRepository(database);
+    final year = DateTime.now().year + 1;
+    final first = await tasks.createTask(
+      TaskDraft(
+        title: 'Check progress',
+        dueAt: DateTime(year, 1, 31),
+        repeat: TaskRepeat.monthly,
+      ),
+    );
+    final next = (await tasks.setCompleted(first, true))!;
+    final backup = await backups.exportBackup();
+    final parsed = PlannerBackup.parseJson(backup.toJsonString());
+    await backups.restoreBackup(parsed);
+    expect((await tasks.getTask(first))!.isCompleted, isTrue);
+    expect((await tasks.getTask(next))!.repeatDay, 31);
+    final march = (await tasks.setCompleted(next, true))!;
+    expect((await tasks.getTask(march))!.dueAt, DateTime(year, 3, 31));
   });
 
   group('DriftBackupRepository', () {

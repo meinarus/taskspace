@@ -42,6 +42,8 @@ class Tasks extends Table {
     onDelete: KeyAction.setNull,
   )();
   IntColumn get reminderMinutesBefore => integer().nullable()();
+  IntColumn get repeat => intEnum<TaskRepeat>().nullable()();
+  IntColumn get repeatDay => integer().nullable()();
   TextColumn get brightspaceOrigin => text().nullable()();
   TextColumn get brightspaceCourseId => text().nullable()();
   IntColumn get brightspaceItemKind =>
@@ -81,7 +83,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -118,6 +120,10 @@ class AppDatabase extends _$AppDatabase {
               classSchedules.reminderMinutesBefore,
             );
           }
+        }
+        if (from < 6) {
+          await migrator.addColumn(tasks, tasks.repeat);
+          await migrator.addColumn(tasks, tasks.repeatDay);
         }
       });
     },

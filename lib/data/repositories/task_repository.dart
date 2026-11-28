@@ -7,7 +7,9 @@ abstract class TaskRepository {
   Future<int> createTask(TaskDraft draft);
   Future<void> updateTask(int id, TaskDraft draft);
   Future<void> deleteTask(int id);
-  Future<void> setCompleted(int id, bool completed);
+
+  /// Returns the next occurrence's ID if completing the task creates one.
+  Future<int?> setCompleted(int id, bool completed);
   Future<({int imported, int updated, int unchanged})>
   syncBrightspaceCoursework(
     String origin,

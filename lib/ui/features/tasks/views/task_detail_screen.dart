@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../domain/models/planner_task.dart';
 import '../../../../domain/models/reminder.dart';
 import '../view_models/task_providers.dart';
 import '../../organization/views/task_organization_summary.dart';
@@ -12,12 +13,18 @@ class TaskDetailScreen extends ConsumerWidget {
 
   final int taskId;
 
-  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    PlannerTask task,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete task?'),
-        content: const Text('This task will be permanently deleted.'),
+        content: Text(
+          task.repeat == null ? 'This task will be permanently deleted.' : 'This task will be permanently deleted and will stop repeating.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -52,12 +59,13 @@ class TaskDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final taskState = ref.watch(taskProvider(taskId));
+    final currentTask = taskState.asData?.value;
     final busy = ref.watch(taskActionsProvider).isLoading;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Task details'),
         actions: [
-          if (taskState.asData?.value != null) ...[
+          if (currentTask != null) ...[
             IconButton(
               tooltip: 'Edit task',
               icon: const Icon(Icons.edit_outlined),
@@ -68,7 +76,7 @@ class TaskDetailScreen extends ConsumerWidget {
             IconButton(
               tooltip: 'Delete task',
               icon: const Icon(Icons.delete_outline),
-              onPressed: busy ? null : () => _delete(context, ref),
+              onPressed: busy ? null : () => _delete(context, ref, currentTask),
             ),
           ],
         ],
@@ -94,6 +102,12 @@ class TaskDetailScreen extends ConsumerWidget {
                     Text('Deadline', style: theme.textTheme.labelLarge),
                     const SizedBox(height: 4),
                     Text(formatDeadline(context, task.dueAt)),
+                    if (task.repeat case final repeat?) ...[
+                      const SizedBox(height: 20),
+                      Text('Repeat', style: theme.textTheme.labelLarge),
+                      const SizedBox(height: 4),
+                      Text(repeat.label),
+                    ],
                     if (task.reminderMinutesBefore != null) ...[
                       const SizedBox(height: 20),
                       Text('Reminder', style: theme.textTheme.labelLarge),

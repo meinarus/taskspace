@@ -26,6 +26,9 @@ class MemoryTaskRepository implements TaskRepository {
     _checkWrite();
     final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
     if (reminderError != null) throw ArgumentError(reminderError);
+    if (draft.repeat != null && draft.dueAt == null) {
+      throw ArgumentError('A repeating task needs a deadline.');
+    }
     final id = _nextId++;
     _save(id, draft, false, null);
     return id;
@@ -37,6 +40,14 @@ class MemoryTaskRepository implements TaskRepository {
     final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
     if (reminderError != null) throw ArgumentError(reminderError);
     final previous = records[id]!;
+    if (draft.repeat != null &&
+        (draft.dueAt == null ||
+            previous.isCompleted ||
+            previous.isBrightspaceImported)) {
+      throw ArgumentError(
+        'Only pending manual tasks with a deadline can repeat.',
+      );
+    }
     _save(id, draft, previous.isCompleted, previous.completedAt);
   }
 
@@ -48,9 +59,11 @@ class MemoryTaskRepository implements TaskRepository {
   }
 
   @override
-  Future<void> setCompleted(int id, bool completed) async {
+  Future<int?> setCompleted(int id, bool completed) async {
     _checkWrite();
     final previous = records[id]!;
+    if (previous.isCompleted == completed) return null;
+    final now = DateTime.now();
     _save(
       id,
       TaskDraft(
@@ -64,8 +77,30 @@ class MemoryTaskRepository implements TaskRepository {
         reminderMinutesBefore: previous.reminderMinutesBefore,
       ),
       completed,
-      completed ? DateTime.now() : null,
+      completed ? now : null,
     );
+    final repeat = previous.repeat;
+    final dueAt = previous.dueAt;
+    if (!completed || repeat == null || dueAt == null) return null;
+    final nextId = _nextId++;
+    _save(
+      nextId,
+      TaskDraft(
+        title: previous.title,
+        notes: previous.notes,
+        dueAt: repeat.nextDeadline(dueAt, now, monthlyDay: previous.repeatDay),
+        priority: previous.priority,
+        subjectId: previous.subjectId,
+        folderId: previous.folderId,
+        labelIds: previous.labelIds,
+        reminderMinutesBefore: previous.reminderMinutesBefore,
+        repeat: repeat,
+      ),
+      false,
+      null,
+      repeatDay: previous.repeatDay,
+    );
+    return nextId;
   }
 
   @override
@@ -161,7 +196,13 @@ class MemoryTaskRepository implements TaskRepository {
     if (failWrites) throw StateError('Storage unavailable');
   }
 
-  void _save(int id, TaskDraft draft, bool completed, DateTime? completedAt) {
+  void _save(
+    int id,
+    TaskDraft draft,
+    bool completed,
+    DateTime? completedAt, {
+    int? repeatDay,
+  }) {
     final now = DateTime.now();
     final previous = records[id];
     records[id] = PlannerTask(
@@ -180,6 +221,13 @@ class MemoryTaskRepository implements TaskRepository {
       reminderMinutesBefore: draft.dueAt == null
           ? null
           : draft.reminderMinutesBefore,
+      repeat: draft.repeat,
+      repeatDay:
+          repeatDay ??
+          draft.repeatDayFor(
+            previousDueAt: previous?.dueAt,
+            previousRepeatDay: previous?.repeatDay,
+          ),
       brightspaceOrigin: previous?.brightspaceOrigin,
       brightspaceCourseId: previous?.brightspaceCourseId,
       brightspaceItemKind: previous?.brightspaceItemKind,

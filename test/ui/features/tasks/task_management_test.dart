@@ -332,6 +332,45 @@ void main() {
     expect(find.text('No deadline'), findsNothing);
   });
 
+  testWidgets(
+    'Creates a weekly task and schedules a reminder for the next occurrence',
+    (tester) async {
+      final scheduler = FakeReminderScheduler();
+      await launchApp(tester, repository, reminderScheduler: scheduler);
+      await tapText(tester, 'New task');
+      expect(find.byKey(const ValueKey('task-repeat')), findsNothing);
+      await enterField(tester, 'task-title', 'Weekly report');
+      await tapText(tester, 'Add date');
+      await tapText(tester, 'OK');
+      await tapText(tester, 'No reminder');
+      await tapText(tester, '15 minutes before');
+      await tapText(tester, 'Does not repeat');
+      await tapText(tester, 'Weekly');
+      await tapText(tester, 'Create task');
+      final created = repository.records.values.single;
+      expect(created.repeat, TaskRepeat.weekly);
+      expect(find.text('Weekly'), findsOneWidget);
+
+      await tapText(tester, 'Mark as completed');
+      final next = repository.records.values.singleWhere(
+        (task) => task.id != created.id,
+      );
+      final due = created.dueAt!;
+      expect(
+        next.dueAt,
+        DateTime(due.year, due.month, due.day + 7, due.hour, due.minute),
+      );
+      expect(next.isCompleted, isFalse);
+      expect(next.reminderMinutesBefore, 15);
+      expect(scheduler.syncedTasks.map((task) => task.id), [
+        created.id,
+        created.id,
+        next.id,
+      ]);
+      expect(scheduler.syncedTasks[1].isCompleted, isTrue);
+    },
+  );
+
   testWidgets('Task list errors offer a retry', (tester) async {
     var attempts = 0;
     await tester.pumpWidget(

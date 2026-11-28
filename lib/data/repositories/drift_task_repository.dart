@@ -45,6 +45,9 @@ class DriftTaskRepository implements TaskRepository {
     if (error != null) throw ArgumentError(error);
     final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
     if (reminderError != null) throw ArgumentError(reminderError);
+    if (draft.repeat != null && draft.dueAt == null) {
+      throw ArgumentError('A repeating task needs a deadline.');
+    }
     final reminderMinutes = draft.dueAt == null
         ? null
         : draft.reminderMinutesBefore;
@@ -63,6 +66,8 @@ class DriftTaskRepository implements TaskRepository {
               subjectId: Value(draft.subjectId),
               folderId: Value(draft.folderId),
               reminderMinutesBefore: Value(reminderMinutes),
+              repeat: Value(draft.repeat),
+              repeatDay: Value(draft.repeatDayFor()),
             ),
           );
       await _writeLabels(id, draft.labelIds);
@@ -80,22 +85,37 @@ class DriftTaskRepository implements TaskRepository {
         ? null
         : draft.reminderMinutesBefore;
     await _database.transaction(() async {
-      final changed =
-          await (_database.update(
-            _database.tasks,
-          )..where((task) => task.id.equals(id))).write(
-            TasksCompanion(
-              title: Value(draft.title.trim()),
-              notes: Value(draft.notes.trim()),
-              dueAt: Value(draft.dueAt),
-              priority: Value(draft.priority),
-              updatedAt: Value(DateTime.now()),
-              subjectId: Value(draft.subjectId),
-              folderId: Value(draft.folderId),
-              reminderMinutesBefore: Value(reminderMinutes),
+      final previous = await getTask(id);
+      if (previous == null) throw StateError('Task no longer exists.');
+      if (draft.repeat != null &&
+          (draft.dueAt == null ||
+              previous.isCompleted ||
+              previous.isBrightspaceImported)) {
+        throw ArgumentError(
+          'Only pending manual tasks with a deadline can repeat.',
+        );
+      }
+      await (_database.update(
+        _database.tasks,
+      )..where((task) => task.id.equals(id))).write(
+        TasksCompanion(
+          title: Value(draft.title.trim()),
+          notes: Value(draft.notes.trim()),
+          dueAt: Value(draft.dueAt),
+          priority: Value(draft.priority),
+          updatedAt: Value(DateTime.now()),
+          subjectId: Value(draft.subjectId),
+          folderId: Value(draft.folderId),
+          reminderMinutesBefore: Value(reminderMinutes),
+          repeat: Value(draft.repeat),
+          repeatDay: Value(
+            draft.repeatDayFor(
+              previousDueAt: previous.dueAt,
+              previousRepeatDay: previous.repeatDay,
             ),
-          );
-      if (changed == 0) throw StateError('Task no longer exists.');
+          ),
+        ),
+      );
       await _writeLabels(id, draft.labelIds);
     });
   }
@@ -109,24 +129,54 @@ class DriftTaskRepository implements TaskRepository {
   }
 
   @override
-  Future<void> setCompleted(int id, bool completed) async {
-    final now = DateTime.now();
-    final changed =
-        await (_database.update(_database.tasks)..where(
-              (task) =>
-                  task.id.equals(id) & task.isCompleted.equals(!completed),
-            ))
-            .write(
-              TasksCompanion(
-                isCompleted: Value(completed),
-                completedAt: Value(completed ? now : null),
-                updatedAt: Value(now),
+  Future<int?> setCompleted(int id, bool completed) => _database.transaction(
+    () async {
+      final task = await getTask(id);
+      if (task == null) throw StateError('Task no longer exists.');
+      if (task.isCompleted == completed) return null;
+
+      final now = DateTime.now();
+      await (_database.update(
+        _database.tasks,
+      )..where((row) => row.id.equals(id))).write(
+        TasksCompanion(
+          isCompleted: Value(completed),
+          completedAt: Value(completed ? now : null),
+          updatedAt: Value(now),
+          repeat: const Value(null),
+          repeatDay: const Value(null),
+        ),
+      );
+
+      final repeat = task.repeat;
+      final dueAt = task.dueAt;
+      if (!completed || repeat == null || dueAt == null) return null;
+
+      // The next task takes over the repeat rule so reopening this task cannot
+      // produce another occurrence.
+      final nextId = await _database
+          .into(_database.tasks)
+          .insert(
+            TasksCompanion.insert(
+              title: task.title,
+              notes: Value(task.notes),
+              dueAt: Value(
+                repeat.nextDeadline(dueAt, now, monthlyDay: task.repeatDay),
               ),
-            );
-    if (changed == 0 && await getTask(id) == null) {
-      throw StateError('Task no longer exists.');
-    }
-  }
+              priority: task.priority,
+              createdAt: now,
+              updatedAt: now,
+              subjectId: Value(task.subjectId),
+              folderId: Value(task.folderId),
+              reminderMinutesBefore: Value(task.reminderMinutesBefore),
+              repeat: Value(repeat),
+              repeatDay: Value(task.repeatDay),
+            ),
+          );
+      await _writeLabels(nextId, task.labelIds);
+      return nextId;
+    },
+  );
 
   @override
   Future<({int imported, int updated, int unchanged})>
@@ -280,6 +330,8 @@ class DriftTaskRepository implements TaskRepository {
     folderId: row.folderId,
     labelIds: List.unmodifiable(labels),
     reminderMinutesBefore: row.reminderMinutesBefore,
+    repeat: row.repeat,
+    repeatDay: row.repeatDay,
     brightspaceOrigin: row.brightspaceOrigin,
     brightspaceCourseId: row.brightspaceCourseId,
     brightspaceItemKind: row.brightspaceItemKind,

@@ -68,6 +68,11 @@ class TaskListTile extends ConsumerWidget {
                   ? 'Completed'
                   : '${task.priority.label} priority',
             ),
+            if (task.repeat case final repeat?)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Repeats ${repeat.label.toLowerCase()}'),
+              ),
             if (task.isBrightspaceImported)
               Padding(
                 padding: const EdgeInsets.only(top: 4),

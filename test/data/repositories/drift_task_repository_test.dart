@@ -11,6 +11,72 @@ import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/data/repositories/drift_organization_repository.dart';
 
 void main() {
+  test('Completing a repeat creates one independent task and keeps the monthly day', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = DriftTaskRepository(database);
+    final organization = DriftOrganizationRepository(database);
+    final subject = await organization.create(
+      OrganizationKind.subject,
+      'History',
+    );
+    final label = await organization.create(OrganizationKind.label, 'Reading');
+    final year = DateTime.now().year + 1;
+    final id = await repository.createTask(
+      TaskDraft(
+        title: 'Monthly reading',
+        notes: 'Chapter notes',
+        priority: TaskPriority.high,
+        subjectId: subject,
+        labelIds: [label],
+        reminderMinutesBefore: 15,
+        dueAt: DateTime(year, 1, 31, 14, 30),
+        repeat: TaskRepeat.monthly,
+      ),
+    );
+    final results = await Future.wait([
+      repository.setCompleted(id, true),
+      repository.setCompleted(id, true),
+    ]);
+    final nextId = results.nonNulls.single;
+    final original = (await repository.getTask(id))!;
+    final next = (await repository.getTask(nextId))!;
+    expect(original.isCompleted, isTrue);
+    expect(original.repeat, isNull);
+    expect(next.isCompleted, isFalse);
+    expect(next.completedAt, isNull);
+    expect(next.dueAt, DateTime(year, 3, 0, 14, 30));
+    expect(next.repeatDay, 31);
+    expect(next.notes, 'Chapter notes');
+    expect(next.priority, TaskPriority.high);
+    expect(next.subjectId, subject);
+    expect(next.labelIds, [label]);
+    expect(next.reminderMinutesBefore, 15);
+
+    await repository.setCompleted(id, false);
+    expect(await repository.setCompleted(id, true), isNull);
+    expect(await repository.watchTasks().first, hasLength(2));
+
+    await repository.updateTask(
+      nextId,
+      TaskDraft(
+        title: 'Monthly reading',
+        dueAt: DateTime(year, 3, 0, 15),
+        repeat: TaskRepeat.monthly,
+      ),
+    );
+    final marchId = (await repository.setCompleted(nextId, true))!;
+    expect(
+      (await repository.getTask(marchId))!.dueAt,
+      DateTime(year, 3, 31, 15),
+    );
+    await repository.updateTask(
+      marchId,
+      const TaskDraft(title: 'Monthly reading'),
+    );
+    expect(await repository.setCompleted(marchId, true), isNull);
+  });
+
   test('Completion can be reversed and editing preserves its status', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);

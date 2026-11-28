@@ -523,6 +523,26 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  @override
+  late final GeneratedColumnWithTypeConverter<TaskRepeat?, int> repeat =
+      GeneratedColumn<int>(
+        'repeat',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      ).withConverter<TaskRepeat?>($TasksTable.$converterrepeatn);
+  static const VerificationMeta _repeatDayMeta = const VerificationMeta(
+    'repeatDay',
+  );
+  @override
+  late final GeneratedColumn<int> repeatDay = GeneratedColumn<int>(
+    'repeat_day',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _brightspaceOriginMeta = const VerificationMeta(
     'brightspaceOrigin',
   );
@@ -595,6 +615,8 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
     subjectId,
     folderId,
     reminderMinutesBefore,
+    repeat,
+    repeatDay,
     brightspaceOrigin,
     brightspaceCourseId,
     brightspaceItemKind,
@@ -689,6 +711,12 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
           data['reminder_minutes_before']!,
           _reminderMinutesBeforeMeta,
         ),
+      );
+    }
+    if (data.containsKey('repeat_day')) {
+      context.handle(
+        _repeatDayMeta,
+        repeatDay.isAcceptableOrUnknown(data['repeat_day']!, _repeatDayMeta),
       );
     }
     if (data.containsKey('brightspace_origin')) {
@@ -786,6 +814,16 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
         DriftSqlType.int,
         data['${effectivePrefix}reminder_minutes_before'],
       ),
+      repeat: $TasksTable.$converterrepeatn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}repeat'],
+        ),
+      ),
+      repeatDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}repeat_day'],
+      ),
       brightspaceOrigin: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}brightspace_origin'],
@@ -818,6 +856,10 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
 
   static JsonTypeConverter2<TaskPriority, int, int> $converterpriority =
       const EnumIndexConverter<TaskPriority>(TaskPriority.values);
+  static JsonTypeConverter2<TaskRepeat, int, int> $converterrepeat =
+      const EnumIndexConverter<TaskRepeat>(TaskRepeat.values);
+  static JsonTypeConverter2<TaskRepeat?, int?, int?> $converterrepeatn =
+      JsonTypeConverter2.asNullable($converterrepeat);
   static JsonTypeConverter2<BrightspaceItemKind, int, int>
   $converterbrightspaceItemKind = const EnumIndexConverter<BrightspaceItemKind>(
     BrightspaceItemKind.values,
@@ -841,6 +883,8 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
   final int? subjectId;
   final int? folderId;
   final int? reminderMinutesBefore;
+  final TaskRepeat? repeat;
+  final int? repeatDay;
   final String? brightspaceOrigin;
   final String? brightspaceCourseId;
   final BrightspaceItemKind? brightspaceItemKind;
@@ -859,6 +903,8 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     this.subjectId,
     this.folderId,
     this.reminderMinutesBefore,
+    this.repeat,
+    this.repeatDay,
     this.brightspaceOrigin,
     this.brightspaceCourseId,
     this.brightspaceItemKind,
@@ -893,6 +939,14 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     }
     if (!nullToAbsent || reminderMinutesBefore != null) {
       map['reminder_minutes_before'] = Variable<int>(reminderMinutesBefore);
+    }
+    if (!nullToAbsent || repeat != null) {
+      map['repeat'] = Variable<int>(
+        $TasksTable.$converterrepeatn.toSql(repeat),
+      );
+    }
+    if (!nullToAbsent || repeatDay != null) {
+      map['repeat_day'] = Variable<int>(repeatDay);
     }
     if (!nullToAbsent || brightspaceOrigin != null) {
       map['brightspace_origin'] = Variable<String>(brightspaceOrigin);
@@ -938,6 +992,12 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       reminderMinutesBefore: reminderMinutesBefore == null && nullToAbsent
           ? const Value.absent()
           : Value(reminderMinutesBefore),
+      repeat: repeat == null && nullToAbsent
+          ? const Value.absent()
+          : Value(repeat),
+      repeatDay: repeatDay == null && nullToAbsent
+          ? const Value.absent()
+          : Value(repeatDay),
       brightspaceOrigin: brightspaceOrigin == null && nullToAbsent
           ? const Value.absent()
           : Value(brightspaceOrigin),
@@ -978,6 +1038,10 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       reminderMinutesBefore: serializer.fromJson<int?>(
         json['reminderMinutesBefore'],
       ),
+      repeat: $TasksTable.$converterrepeatn.fromJson(
+        serializer.fromJson<int?>(json['repeat']),
+      ),
+      repeatDay: serializer.fromJson<int?>(json['repeatDay']),
       brightspaceOrigin: serializer.fromJson<String?>(
         json['brightspaceOrigin'],
       ),
@@ -1013,6 +1077,10 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       'subjectId': serializer.toJson<int?>(subjectId),
       'folderId': serializer.toJson<int?>(folderId),
       'reminderMinutesBefore': serializer.toJson<int?>(reminderMinutesBefore),
+      'repeat': serializer.toJson<int?>(
+        $TasksTable.$converterrepeatn.toJson(repeat),
+      ),
+      'repeatDay': serializer.toJson<int?>(repeatDay),
       'brightspaceOrigin': serializer.toJson<String?>(brightspaceOrigin),
       'brightspaceCourseId': serializer.toJson<String?>(brightspaceCourseId),
       'brightspaceItemKind': serializer.toJson<int?>(
@@ -1036,6 +1104,8 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     Value<int?> subjectId = const Value.absent(),
     Value<int?> folderId = const Value.absent(),
     Value<int?> reminderMinutesBefore = const Value.absent(),
+    Value<TaskRepeat?> repeat = const Value.absent(),
+    Value<int?> repeatDay = const Value.absent(),
     Value<String?> brightspaceOrigin = const Value.absent(),
     Value<String?> brightspaceCourseId = const Value.absent(),
     Value<BrightspaceItemKind?> brightspaceItemKind = const Value.absent(),
@@ -1056,6 +1126,8 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     reminderMinutesBefore: reminderMinutesBefore.present
         ? reminderMinutesBefore.value
         : this.reminderMinutesBefore,
+    repeat: repeat.present ? repeat.value : this.repeat,
+    repeatDay: repeatDay.present ? repeatDay.value : this.repeatDay,
     brightspaceOrigin: brightspaceOrigin.present
         ? brightspaceOrigin.value
         : this.brightspaceOrigin,
@@ -1092,6 +1164,8 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       reminderMinutesBefore: data.reminderMinutesBefore.present
           ? data.reminderMinutesBefore.value
           : this.reminderMinutesBefore,
+      repeat: data.repeat.present ? data.repeat.value : this.repeat,
+      repeatDay: data.repeatDay.present ? data.repeatDay.value : this.repeatDay,
       brightspaceOrigin: data.brightspaceOrigin.present
           ? data.brightspaceOrigin.value
           : this.brightspaceOrigin,
@@ -1125,6 +1199,8 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
           ..write('subjectId: $subjectId, ')
           ..write('folderId: $folderId, ')
           ..write('reminderMinutesBefore: $reminderMinutesBefore, ')
+          ..write('repeat: $repeat, ')
+          ..write('repeatDay: $repeatDay, ')
           ..write('brightspaceOrigin: $brightspaceOrigin, ')
           ..write('brightspaceCourseId: $brightspaceCourseId, ')
           ..write('brightspaceItemKind: $brightspaceItemKind, ')
@@ -1148,6 +1224,8 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     subjectId,
     folderId,
     reminderMinutesBefore,
+    repeat,
+    repeatDay,
     brightspaceOrigin,
     brightspaceCourseId,
     brightspaceItemKind,
@@ -1170,6 +1248,8 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
           other.subjectId == this.subjectId &&
           other.folderId == this.folderId &&
           other.reminderMinutesBefore == this.reminderMinutesBefore &&
+          other.repeat == this.repeat &&
+          other.repeatDay == this.repeatDay &&
           other.brightspaceOrigin == this.brightspaceOrigin &&
           other.brightspaceCourseId == this.brightspaceCourseId &&
           other.brightspaceItemKind == this.brightspaceItemKind &&
@@ -1190,6 +1270,8 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
   final Value<int?> subjectId;
   final Value<int?> folderId;
   final Value<int?> reminderMinutesBefore;
+  final Value<TaskRepeat?> repeat;
+  final Value<int?> repeatDay;
   final Value<String?> brightspaceOrigin;
   final Value<String?> brightspaceCourseId;
   final Value<BrightspaceItemKind?> brightspaceItemKind;
@@ -1208,6 +1290,8 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     this.subjectId = const Value.absent(),
     this.folderId = const Value.absent(),
     this.reminderMinutesBefore = const Value.absent(),
+    this.repeat = const Value.absent(),
+    this.repeatDay = const Value.absent(),
     this.brightspaceOrigin = const Value.absent(),
     this.brightspaceCourseId = const Value.absent(),
     this.brightspaceItemKind = const Value.absent(),
@@ -1227,6 +1311,8 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     this.subjectId = const Value.absent(),
     this.folderId = const Value.absent(),
     this.reminderMinutesBefore = const Value.absent(),
+    this.repeat = const Value.absent(),
+    this.repeatDay = const Value.absent(),
     this.brightspaceOrigin = const Value.absent(),
     this.brightspaceCourseId = const Value.absent(),
     this.brightspaceItemKind = const Value.absent(),
@@ -1249,6 +1335,8 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     Expression<int>? subjectId,
     Expression<int>? folderId,
     Expression<int>? reminderMinutesBefore,
+    Expression<int>? repeat,
+    Expression<int>? repeatDay,
     Expression<String>? brightspaceOrigin,
     Expression<String>? brightspaceCourseId,
     Expression<int>? brightspaceItemKind,
@@ -1269,6 +1357,8 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
       if (folderId != null) 'folder_id': folderId,
       if (reminderMinutesBefore != null)
         'reminder_minutes_before': reminderMinutesBefore,
+      if (repeat != null) 'repeat': repeat,
+      if (repeatDay != null) 'repeat_day': repeatDay,
       if (brightspaceOrigin != null) 'brightspace_origin': brightspaceOrigin,
       if (brightspaceCourseId != null)
         'brightspace_course_id': brightspaceCourseId,
@@ -1293,6 +1383,8 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     Value<int?>? subjectId,
     Value<int?>? folderId,
     Value<int?>? reminderMinutesBefore,
+    Value<TaskRepeat?>? repeat,
+    Value<int?>? repeatDay,
     Value<String?>? brightspaceOrigin,
     Value<String?>? brightspaceCourseId,
     Value<BrightspaceItemKind?>? brightspaceItemKind,
@@ -1313,6 +1405,8 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
       folderId: folderId ?? this.folderId,
       reminderMinutesBefore:
           reminderMinutesBefore ?? this.reminderMinutesBefore,
+      repeat: repeat ?? this.repeat,
+      repeatDay: repeatDay ?? this.repeatDay,
       brightspaceOrigin: brightspaceOrigin ?? this.brightspaceOrigin,
       brightspaceCourseId: brightspaceCourseId ?? this.brightspaceCourseId,
       brightspaceItemKind: brightspaceItemKind ?? this.brightspaceItemKind,
@@ -1364,6 +1458,14 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
         reminderMinutesBefore.value,
       );
     }
+    if (repeat.present) {
+      map['repeat'] = Variable<int>(
+        $TasksTable.$converterrepeatn.toSql(repeat.value),
+      );
+    }
+    if (repeatDay.present) {
+      map['repeat_day'] = Variable<int>(repeatDay.value);
+    }
     if (brightspaceOrigin.present) {
       map['brightspace_origin'] = Variable<String>(brightspaceOrigin.value);
     }
@@ -1405,6 +1507,8 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
           ..write('subjectId: $subjectId, ')
           ..write('folderId: $folderId, ')
           ..write('reminderMinutesBefore: $reminderMinutesBefore, ')
+          ..write('repeat: $repeat, ')
+          ..write('repeatDay: $repeatDay, ')
           ..write('brightspaceOrigin: $brightspaceOrigin, ')
           ..write('brightspaceCourseId: $brightspaceCourseId, ')
           ..write('brightspaceItemKind: $brightspaceItemKind, ')
@@ -3013,6 +3117,8 @@ typedef $$TasksTableCreateCompanionBuilder = TasksCompanion Function({
   Value<int?> subjectId,
   Value<int?> folderId,
   Value<int?> reminderMinutesBefore,
+  Value<TaskRepeat?> repeat,
+  Value<int?> repeatDay,
   Value<String?> brightspaceOrigin,
   Value<String?> brightspaceCourseId,
   Value<BrightspaceItemKind?> brightspaceItemKind,
@@ -3032,6 +3138,8 @@ typedef $$TasksTableUpdateCompanionBuilder = TasksCompanion Function({
   Value<int?> subjectId,
   Value<int?> folderId,
   Value<int?> reminderMinutesBefore,
+  Value<TaskRepeat?> repeat,
+  Value<int?> repeatDay,
   Value<String?> brightspaceOrigin,
   Value<String?> brightspaceCourseId,
   Value<BrightspaceItemKind?> brightspaceItemKind,
@@ -3152,6 +3260,17 @@ class $$TasksTableFilterComposer extends Composer<_$AppDatabase, $TasksTable> {
 
   ColumnFilters<int> get reminderMinutesBefore => $composableBuilder(
     column: $table.reminderMinutesBefore,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<TaskRepeat?, TaskRepeat, int> get repeat =>
+      $composableBuilder(
+        column: $table.repeat,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnFilters<int> get repeatDay => $composableBuilder(
+    column: $table.repeatDay,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3312,6 +3431,16 @@ class $$TasksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get repeat => $composableBuilder(
+    column: $table.repeat,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get repeatDay => $composableBuilder(
+    column: $table.repeatDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get brightspaceOrigin => $composableBuilder(
     column: $table.brightspaceOrigin,
     builder: (column) => ColumnOrderings(column),
@@ -3428,6 +3557,12 @@ class $$TasksTableAnnotationComposer
     column: $table.reminderMinutesBefore,
     builder: (column) => column,
   );
+
+  GeneratedColumnWithTypeConverter<TaskRepeat?, int> get repeat =>
+      $composableBuilder(column: $table.repeat, builder: (column) => column);
+
+  GeneratedColumn<int> get repeatDay =>
+      $composableBuilder(column: $table.repeatDay, builder: (column) => column);
 
   GeneratedColumn<String> get brightspaceOrigin => $composableBuilder(
     column: $table.brightspaceOrigin,
@@ -3571,6 +3706,8 @@ class $$TasksTableTableManager
                 Value<int?> subjectId = const Value.absent(),
                 Value<int?> folderId = const Value.absent(),
                 Value<int?> reminderMinutesBefore = const Value.absent(),
+                Value<TaskRepeat?> repeat = const Value.absent(),
+                Value<int?> repeatDay = const Value.absent(),
                 Value<String?> brightspaceOrigin = const Value.absent(),
                 Value<String?> brightspaceCourseId = const Value.absent(),
                 Value<BrightspaceItemKind?> brightspaceItemKind =
@@ -3590,6 +3727,8 @@ class $$TasksTableTableManager
                 subjectId: subjectId,
                 folderId: folderId,
                 reminderMinutesBefore: reminderMinutesBefore,
+                repeat: repeat,
+                repeatDay: repeatDay,
                 brightspaceOrigin: brightspaceOrigin,
                 brightspaceCourseId: brightspaceCourseId,
                 brightspaceItemKind: brightspaceItemKind,
@@ -3610,6 +3749,8 @@ class $$TasksTableTableManager
                 Value<int?> subjectId = const Value.absent(),
                 Value<int?> folderId = const Value.absent(),
                 Value<int?> reminderMinutesBefore = const Value.absent(),
+                Value<TaskRepeat?> repeat = const Value.absent(),
+                Value<int?> repeatDay = const Value.absent(),
                 Value<String?> brightspaceOrigin = const Value.absent(),
                 Value<String?> brightspaceCourseId = const Value.absent(),
                 Value<BrightspaceItemKind?> brightspaceItemKind =
@@ -3629,6 +3770,8 @@ class $$TasksTableTableManager
                 subjectId: subjectId,
                 folderId: folderId,
                 reminderMinutesBefore: reminderMinutesBefore,
+                repeat: repeat,
+                repeatDay: repeatDay,
                 brightspaceOrigin: brightspaceOrigin,
                 brightspaceCourseId: brightspaceCourseId,
                 brightspaceItemKind: brightspaceItemKind,
