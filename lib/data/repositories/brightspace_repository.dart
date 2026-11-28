@@ -109,6 +109,7 @@ class BrightspaceRepository {
         stored.leVersion,
         credentials,
         selectedCourses,
+        userId: stored.account.userId,
       );
     } on BrightspaceException catch (error) {
       if (error.kind == BrightspaceFailure.expired) {

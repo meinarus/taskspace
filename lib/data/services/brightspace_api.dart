@@ -166,17 +166,20 @@ class BrightspaceApi {
     String origin,
     String leVersion,
     BrightspaceCredentials credentials,
-    List<BrightspaceCourse> courses,
-  ) async {
+    List<BrightspaceCourse> courses, {
+    required String userId,
+  }) async {
     if (!credentials.isComplete) {
       throw const BrightspaceException(BrightspaceFailure.expired);
     }
     if (!RegExp(r'^\d+\.\d+$').hasMatch(leVersion)) _invalid();
+    if (_id(userId) == null) _invalid();
     try {
       final rootUri = brightspaceOrigin(origin);
       final root = rootUri.origin;
       final items = <BrightspaceCourseworkItem>[];
       final partialCourseIds = <String>{};
+      final completionChecks = _CompletionChecks();
       for (final course in courses) {
         final dropboxUnavailable = await _loadAssignments(
           root,
@@ -184,6 +187,7 @@ class BrightspaceApi {
           credentials,
           course,
           items,
+          completionChecks,
         );
         final quizzesUnavailable = await _loadQuizzes(
           rootUri,
@@ -191,6 +195,8 @@ class BrightspaceApi {
           credentials,
           course,
           items,
+          completionChecks,
+          userId,
         );
         if (dropboxUnavailable || quizzesUnavailable) {
           partialCourseIds.add(course.id);
@@ -200,6 +206,7 @@ class BrightspaceApi {
         origin: root,
         items: items,
         partialCourseIds: partialCourseIds,
+        completionUnavailableCourseIds: completionChecks.unavailableCourses,
       );
     } on BrightspaceException {
       rethrow;
@@ -217,6 +224,7 @@ class BrightspaceApi {
     BrightspaceCredentials credentials,
     BrightspaceCourse course,
     List<BrightspaceCourseworkItem> out,
+    _CompletionChecks completionChecks,
   ) async {
     final data = await _get(
       root,
@@ -243,6 +251,18 @@ class BrightspaceApi {
             entry['Instructions'] ?? entry['CustomInstructions'],
           ),
           dueAt: _parseDate(entry['DueDate']),
+          completedAt: _isSubmissionBased(entry)
+              ? await completionChecks.read(
+                  course.id,
+                  () => _assignmentCompletedAt(
+                    root,
+                    leVersion,
+                    course.id,
+                    id,
+                    credentials,
+                  ),
+                )
+              : null,
         ),
       );
     }
@@ -255,6 +275,8 @@ class BrightspaceApi {
     BrightspaceCredentials credentials,
     BrightspaceCourse course,
     List<BrightspaceCourseworkItem> out,
+    _CompletionChecks completionChecks,
+    String userId,
   ) async {
     var path = '/d2l/api/le/$leVersion/${course.id}/quizzes/';
     Map<String, String>? query;
@@ -294,6 +316,17 @@ class BrightspaceApi {
             title: name.trim(),
             notes: _quizDescription(entry['Description']),
             dueAt: _parseDate(entry['DueDate']),
+            completedAt: await completionChecks.read(
+              course.id,
+              () => _quizCompletedAt(
+                rootUri,
+                leVersion,
+                course.id,
+                id,
+                userId,
+                credentials,
+              ),
+            ),
           ),
         );
       }
@@ -317,6 +350,81 @@ class BrightspaceApi {
       query = nextUri.queryParameters.isEmpty ? null : nextUri.queryParameters;
     }
     return false;
+  }
+
+  static bool _isSubmissionBased(Map<dynamic, dynamic> folder) {
+    // Brightspace serializes these enum values as strings on some versions.
+    final completionType = folder['CompletionType']?.toString();
+    if (completionType != null) return completionType == '0';
+    return const {'0', '1', '4'}.contains(folder['SubmissionType']?.toString());
+  }
+
+  Future<DateTime?> _assignmentCompletedAt(
+    String root,
+    String version,
+    String courseId,
+    String folderId,
+    BrightspaceCredentials credentials,
+  ) async {
+    final groups = await _get(
+      root,
+      '/d2l/api/le/$version/$courseId/dropbox/folders/$folderId/submissions/mysubmissions/',
+      credentials,
+    );
+    if (groups is! List) _invalid();
+    DateTime? earliest;
+    for (final group in groups) {
+      if (group is! Map || group['Submissions'] is! List) _invalid();
+      for (final submission in group['Submissions'] as List) {
+        if (submission is! Map) _invalid();
+        final date = _parseDate(submission['SubmissionDate']);
+        if (date != null && (earliest == null || date.isBefore(earliest))) {
+          earliest = date;
+        }
+      }
+    }
+    return earliest;
+  }
+
+  Future<DateTime?> _quizCompletedAt(
+    Uri root,
+    String version,
+    String courseId,
+    String quizId,
+    String userId,
+    BrightspaceCredentials credentials,
+  ) async {
+    final path = '/d2l/api/le/$version/$courseId/quizzes/$quizId/attempts/';
+    final endpoint = root.replace(path: path);
+    var query = {'userId': userId};
+    final visited = <String>{Uri(queryParameters: query).query};
+    while (true) {
+      final page = await _get(root.origin, path, credentials, query: query);
+      if (page is! Map || page['Objects'] is! List) _invalid();
+      for (final attempt in page['Objects'] as List) {
+        if (attempt is! Map) _invalid();
+        if (_id(attempt['UserId']) != userId ||
+            _id(attempt['QuizId']) != quizId) {
+          continue;
+        }
+        final date = _parseDate(attempt['Completed']);
+        if (date != null) return date;
+      }
+      final next = page['Next'];
+      if (next == null || next is String && next.trim().isEmpty) return null;
+      if (next is! String) _invalid();
+      final link = Uri.tryParse(next.trim());
+      if (link == null) _invalid();
+      final uri = endpoint.resolveUri(link);
+      if (uri.scheme != 'https' ||
+          uri.host.isEmpty ||
+          uri.origin != root.origin ||
+          uri.path != path) {
+        _invalid();
+      }
+      query = {...uri.queryParameters, 'userId': userId};
+      if (!visited.add(Uri(queryParameters: query).query)) _invalid();
+    }
   }
 
   static DateTime? _parseDate(Object? raw) {
@@ -491,4 +599,29 @@ class BrightspaceApi {
 
   static Never _invalid() =>
       throw const BrightspaceException(BrightspaceFailure.invalidResponse);
+}
+
+class _CompletionChecks {
+  final unavailableCourses = <String>{};
+  bool _retryNextSync = false;
+
+  Future<DateTime?> read(
+    String courseId,
+    Future<DateTime?> Function() lookup,
+  ) async {
+    if (!_retryNextSync) {
+      try {
+        return await lookup();
+      } on BrightspaceException catch (error) {
+        if (error.kind == BrightspaceFailure.expired) rethrow;
+        _retryNextSync = error.kind == BrightspaceFailure.network;
+      } on DioException {
+        _retryNextSync = true;
+      } on FormatException {
+        // A malformed completion response does not prevent coursework import.
+      }
+    }
+    unavailableCourses.add(courseId);
+    return null;
+  }
 }

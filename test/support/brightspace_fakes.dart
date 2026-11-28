@@ -43,6 +43,7 @@ class FakeBrightspaceApi extends BrightspaceApi {
   ];
   List<BrightspaceCourseworkItem> courseworkItems = [];
   Set<String> partialCourseIds = {};
+  Set<String> completionUnavailableCourseIds = {};
 
   @override
   Future<BrightspaceApiResult> load(
@@ -68,8 +69,9 @@ class FakeBrightspaceApi extends BrightspaceApi {
     String origin,
     String leVersion,
     BrightspaceCredentials credentials,
-    List<BrightspaceCourse> courses,
-  ) async {
+    List<BrightspaceCourse> courses, {
+    required String userId,
+  }) async {
     if (failure != null) throw failure!;
     if (!credentials.isComplete) {
       throw const BrightspaceException(BrightspaceFailure.expired);
@@ -81,6 +83,8 @@ class FakeBrightspaceApi extends BrightspaceApi {
           .where((item) => requestedIds.contains(item.courseId))
           .toList(),
       partialCourseIds: partialCourseIds.intersection(requestedIds),
+      completionUnavailableCourseIds: completionUnavailableCourseIds
+          .intersection(requestedIds),
     );
   }
 }

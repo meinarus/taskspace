@@ -411,6 +411,7 @@ void main() {
       '1.82',
       testCredentials,
       const [BrightspaceCourse(id: '101', name: 'Software Engineering')],
+      userId: '42',
     );
 
     expect(result.partialCourseIds, isEmpty);
@@ -466,6 +467,7 @@ void main() {
           BrightspaceCourse(id: '101', name: 'Course 101'),
           BrightspaceCourse(id: '102', name: 'Course 102'),
         ],
+        userId: '42',
       );
 
       expect(result.partialCourseIds, {'101'});
@@ -475,6 +477,111 @@ void main() {
       ]);
     },
   );
+
+  test('Reads confirmed submissions and only the connected student’s finished attempts', () async {
+    const completed = '2026-11-25T11:30:00Z';
+    const coursePath = '/d2l/api/le/1.82/101';
+    final adapter = FixtureAdapter((request) {
+      switch (request.uri.path) {
+        case '$coursePath/dropbox/folders/':
+          return json([
+            {'Id': 11, 'Name': 'Submitted lab', 'CompletionType': '0'},
+            {'Id': 12, 'Name': 'Pending lab', 'SubmissionType': '1'},
+            {'Id': 13, 'Name': 'In-person lab', 'CompletionType': '2'},
+          ]);
+        case '$coursePath/dropbox/folders/11/submissions/mysubmissions/':
+          return json([
+            {
+              'Submissions': [
+                {'SubmissionDate': completed},
+              ],
+            },
+          ]);
+        case '$coursePath/dropbox/folders/12/submissions/mysubmissions/':
+          return json([
+            {
+              'Submissions': [
+                {'SubmissionDate': null},
+              ],
+            },
+          ]);
+        case '$coursePath/quizzes/':
+          return json({
+            'Objects': [
+              {'QuizId': 21, 'Name': 'Finished quiz'},
+              {'QuizId': 22, 'Name': 'Open quiz'},
+              {'QuizId': 23, 'Name': 'Quiz with restricted attempts'},
+            ],
+            'Next': null,
+          });
+        case '$coursePath/quizzes/21/attempts/':
+          if (request.queryParameters['bookmark'] == 'page2') {
+            return json({
+              'Objects': [
+                {'QuizId': 21, 'UserId': 42, 'Completed': completed},
+              ],
+              'Next': null,
+            });
+          }
+          return json({
+            'Objects': [
+              {'QuizId': 21, 'UserId': 42, 'Completed': null},
+            ],
+            'Next': '?bookmark=page2&userId=99',
+          });
+        case '$coursePath/quizzes/22/attempts/':
+          return json({
+            'Objects': [
+              {'QuizId': 22, 'UserId': 42, 'Completed': null},
+              {'QuizId': 22, 'UserId': 99, 'Completed': completed},
+            ],
+            'Next': null,
+          });
+        case '$coursePath/quizzes/23/attempts/':
+          return ResponseBody.fromString('{}', 403);
+        default:
+          throw StateError('Unexpected request to ${request.uri.path}');
+      }
+    });
+    final api = BrightspaceApi(client: Dio()..httpClientAdapter = adapter);
+    addTearDown(api.close);
+
+    final result = await api.loadCoursework(
+      'https://school.example',
+      '1.82',
+      testCredentials,
+      const [BrightspaceCourse(id: '101', name: 'Software Engineering')],
+      userId: '42',
+    );
+
+    final completedAt = DateTime.parse(completed).toLocal();
+    expect(
+      {for (final item in result.items) item.itemId: item.completedAt},
+      {
+        '11': completedAt,
+        '12': null,
+        '13': null,
+        '21': completedAt,
+        '22': null,
+        '23': null,
+      },
+    );
+    expect(result.partialCourseIds, isEmpty);
+    expect(result.completionUnavailableCourseIds, {'101'});
+    final attemptRequests = adapter.requests.where(
+      (request) => request.uri.path.endsWith('/attempts/'),
+    );
+    expect(
+      attemptRequests.map((request) => request.queryParameters['userId']),
+      ['42', '42', '42', '42'],
+    );
+    expect(
+      adapter.requests.any(
+        (request) => request.uri.path.contains('/folders/13/'),
+      ),
+      isFalse,
+    );
+  });
 
   test('Rejects cross-origin quiz pagination links and expiry', () async {
     final crossOriginApi = BrightspaceApi(
@@ -496,6 +603,7 @@ void main() {
         '1.82',
         testCredentials,
         const [BrightspaceCourse(id: '101', name: 'Course 101')],
+        userId: '42',
       ),
       throwsA(failure(BrightspaceFailure.invalidResponse)),
     );
@@ -519,6 +627,7 @@ void main() {
         '1.82',
         testCredentials,
         const [BrightspaceCourse(id: '101', name: 'Course 101')],
+        userId: '42',
       ),
       throwsA(failure(BrightspaceFailure.expired)),
     );
