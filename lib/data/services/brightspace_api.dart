@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:html/dom.dart';
+import 'package:html/parser.dart' as html;
 
 import '../../domain/models/brightspace_account.dart';
 import '../../domain/models/brightspace_coursework.dart';
@@ -44,6 +46,10 @@ class BrightspaceApi {
   }
 
   final Dio _client;
+  static const _assignmentsPage = '/d2l/lms/dropbox/user/folders_list.d2l';
+  static const _historyPage = '/d2l/lms/dropbox/user/folders_history.d2l';
+  static final _submissionId = RegExp(r'^[1-9]\d*$');
+  static final _submittedDate = RegExp(r'\d.*\d[:.]\d{2}');
 
   void close() => _client.close();
 
@@ -234,6 +240,7 @@ class BrightspaceApi {
     );
     if (data == null) return true;
     if (data is! List) _invalid();
+    Future<Map<String, Uri>>? historyLinks;
     for (final entry in data) {
       if (entry is! Map) _invalid();
       if (entry['IsHidden'] == true) continue;
@@ -260,6 +267,15 @@ class BrightspaceApi {
                     course.id,
                     id,
                     credentials,
+                    historyLink: () async {
+                      final links = await (historyLinks ??=
+                          _loadAssignmentHistoryLinks(
+                            root,
+                            course.id,
+                            credentials,
+                          ));
+                      return links[id];
+                    },
                   ),
                 )
               : null,
@@ -364,13 +380,25 @@ class BrightspaceApi {
     String version,
     String courseId,
     String folderId,
-    BrightspaceCredentials credentials,
-  ) async {
-    final groups = await _get(
-      root,
-      '/d2l/api/le/$version/$courseId/dropbox/folders/$folderId/submissions/mysubmissions/',
-      credentials,
-    );
+    BrightspaceCredentials credentials, {
+    required Future<Uri?> Function() historyLink,
+  }) async {
+    final Object? groups;
+    try {
+      groups = await _get(
+        root,
+        '/d2l/api/le/$version/$courseId/dropbox/folders/$folderId/submissions/mysubmissions/',
+        credentials,
+      );
+    } on BrightspaceException catch (error) {
+      if (error.kind != BrightspaceFailure.denied) rethrow;
+      final link = await historyLink();
+      if (link == null) rethrow;
+      final history = await _getHtml(link, credentials);
+      if (history == null || !_hasAssignmentSubmission(history)) rethrow;
+      // The history page displays a local time without a time zone.
+      return DateTime.now();
+    }
     if (groups is! List) _invalid();
     DateTime? earliest;
     for (final group in groups) {
@@ -384,6 +412,79 @@ class BrightspaceApi {
       }
     }
     return earliest;
+  }
+
+  Future<Map<String, Uri>> _loadAssignmentHistoryLinks(
+    String root,
+    String courseId,
+    BrightspaceCredentials credentials,
+  ) async {
+    final list = Uri.parse('$root$_assignmentsPage')
+        .replace(queryParameters: {'ou': courseId, 'isprv': '0'});
+    final page = await _getHtml(list, credentials);
+    if (page == null) return const {};
+
+    final links = <String, Uri>{};
+    for (final anchor in page.querySelectorAll('tr td a[href]')) {
+      final href = Uri.tryParse(anchor.attributes['href']!);
+      if (href == null) continue;
+      final link = list.resolveUri(href);
+      if (link.scheme != list.scheme ||
+          link.host != list.host ||
+          link.port != list.port ||
+          link.userInfo.isNotEmpty ||
+          link.path != _historyPage) {
+        continue;
+      }
+      final parameters = link.queryParametersAll;
+      final folderId = _id(parameters['db']?.singleOrNull);
+      if (folderId != null &&
+          parameters['ou']?.singleOrNull == courseId &&
+          parameters['isprv']?.singleOrNull == '0') {
+        links[folderId] = link;
+      }
+    }
+    return links;
+  }
+
+  bool _hasAssignmentSubmission(Document history) {
+    for (final row in history.querySelectorAll('tr')) {
+      final cells = row.children;
+      if (cells.length < 3 ||
+          cells[0].localName != 'td' ||
+          !cells[0].classes.contains('d_gn') ||
+          cells[2].localName != 'td' ||
+          !cells[2].classes.contains('d_gn')) {
+        continue;
+      }
+      final id = cells[0].querySelector('label')?.text.trim();
+      final submitted = cells[2].querySelector('label')?.text.trim();
+      if (id != null &&
+          _submissionId.hasMatch(id) &&
+          submitted != null &&
+          _submittedDate.hasMatch(submitted)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<Document?> _getHtml(
+    Uri uri,
+    BrightspaceCredentials credentials,
+  ) async {
+    final response = await _request(
+      uri.toString(),
+      credentials,
+      accept: 'text/html',
+    );
+    final Object? body = response.data;
+    if (response.statusCode != 200 ||
+        body is! String ||
+        !(response.headers.value('content-type') ?? '').contains('text/html')) {
+      return null;
+    }
+    return html.parse(body);
   }
 
   Future<DateTime?> _quizCompletedAt(
@@ -555,20 +656,11 @@ class BrightspaceApi {
     Map<String, String>? query,
     bool allowUnavailable = false,
   }) async {
-    final response = await _client.get<dynamic>(
+    final response = await _request(
       '$origin$path',
-      queryParameters: query,
-      options: Options(
-        headers: {
-          'Accept': 'application/json',
-          'Cookie': credentials.cookieHeader,
-        },
-        followRedirects: false,
-        validateStatus: (_) => true,
-        responseType: ResponseType.plain,
-        sendTimeout: const Duration(seconds: 20),
-        receiveTimeout: const Duration(seconds: 20),
-      ),
+      credentials,
+      accept: 'application/json',
+      query: query,
     );
     final status = response.statusCode ?? 0;
     final Object? body = response.data;
@@ -591,6 +683,24 @@ class BrightspaceApi {
     if (status != 200) _invalid();
     return body is String ? jsonDecode(body) : body;
   }
+
+  Future<Response<dynamic>> _request(
+    String url,
+    BrightspaceCredentials credentials, {
+    required String accept,
+    Map<String, String>? query,
+  }) => _client.get<dynamic>(
+    url,
+    queryParameters: query,
+    options: Options(
+      headers: {'Accept': accept, 'Cookie': credentials.cookieHeader},
+      followRedirects: false,
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+      sendTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 20),
+    ),
+  );
 
   static String? _id(Object? value) {
     final text = value?.toString();

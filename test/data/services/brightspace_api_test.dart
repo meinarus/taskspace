@@ -583,6 +583,125 @@ void main() {
     );
   });
 
+  test(
+    'Checks the learner’s matching submission history when the API is denied',
+    () async {
+      const coursePath = '/d2l/api/le/1.82/101';
+      const listPath = '/d2l/lms/dropbox/user/folders_list.d2l';
+      const historyPath = '/d2l/lms/dropbox/user/folders_history.d2l';
+      ResponseBody page(String markup) => ResponseBody.fromString(
+        markup,
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+        },
+      );
+      String historyRow(String url, String count) =>
+          '<tr><td class="d_gt"><a href="$url">$count</a></td></tr>';
+
+      final adapter = FixtureAdapter((request) {
+        switch (request.uri.path) {
+          case '$coursePath/dropbox/folders/':
+            return json([
+              for (var id = 11; id <= 16; id++)
+                {'Id': id, 'Name': 'Lab $id', 'CompletionType': 0},
+            ]);
+          case '$coursePath/dropbox/folders/16/submissions/mysubmissions/':
+            return json(<Object>[]);
+          case '$coursePath/quizzes/':
+            return json({'Objects': <Object>[], 'Next': null});
+          case listPath:
+            return page('''
+            <table>
+              ${historyRow('$historyPath?db=11&amp;grpid=0&amp;isprv=0&amp;bp=0&amp;ou=101', '2 Submissions, 2 Files')}
+              ${historyRow('$historyPath?db=12&amp;grpid=9&amp;isprv=0&amp;ou=101', '1 Submission')}
+              ${historyRow('$historyPath?db=13&amp;grpid=0&amp;isprv=0&amp;ou=101', '1 Submission')}
+              ${historyRow('https://other.example$historyPath?db=14&amp;grpid=0&amp;isprv=0&amp;ou=101', '1 Submission')}
+              ${historyRow('$historyPath?db=15&amp;grpid=0&amp;isprv=0&amp;ou=999', '1 Submission')}
+              ${historyRow('$historyPath?db=16&amp;grpid=0&amp;isprv=0&amp;ou=101', '1 Submission')}
+            </table>
+          ''');
+          case historyPath:
+            final id = request.uri.queryParameters['db'];
+            if (id == '11' || id == '12') {
+              return page('''
+              <table>
+                <tr>
+                  <td class="d_gn d_gt"><label>12345</label></td>
+                  <td class="d_gt">
+                    ${id == '11' ? '<span class="dfl"><a href="/d2l/common/viewFile.d2lfile/Database/54321/Lab.pdf?ou=101">Lab.pdf</a></span>' : 'Text submission'}
+                  </td>
+                  <td class="d_gn d_gt"><label>Oct 1, 2026 10:19 PM</label><br></td>
+                </tr>
+              </table>
+            ''');
+            }
+            if (id == '13') {
+              return page('''
+              <table>
+                <tr><th>Submission ID</th><th>Submission</th><th>Date Submitted</th></tr>
+                <tr><td colspan="3">No submissions</td></tr>
+              </table>
+            ''');
+            }
+            throw StateError('Unexpected history lookup');
+          default:
+            if (request.uri.path.endsWith('/submissions/mysubmissions/')) {
+              return ResponseBody.fromString('{}', 403);
+            }
+            throw StateError('Unexpected request to ${request.uri.path}');
+        }
+      });
+      final api = BrightspaceApi(client: Dio()..httpClientAdapter = adapter);
+      addTearDown(api.close);
+
+      final before = DateTime.now();
+      final result = await api.loadCoursework(
+        'https://school.example',
+        '1.82',
+        testCredentials,
+        const [BrightspaceCourse(id: '101', name: 'Software Engineering')],
+        userId: '42',
+      );
+      final after = DateTime.now();
+      final dates = {
+        for (final item in result.items) item.itemId: item.completedAt,
+      };
+      for (final id in ['11', '12']) {
+        final completedAt = dates[id]!;
+        expect(completedAt.isBefore(before), isFalse);
+        expect(completedAt.isAfter(after), isFalse);
+      }
+      for (final id in ['13', '14', '15', '16']) {
+        expect(
+          dates[id],
+          isNull,
+          reason: 'Lab $id has no confirmed submission',
+        );
+      }
+      expect(result.completionUnavailableCourseIds, {'101'});
+      expect(
+        adapter.requests.where((request) => request.uri.path == listPath),
+        hasLength(1),
+      );
+      final historyRequests = adapter.requests.where(
+        (request) => request.uri.path == historyPath,
+      );
+      expect(
+        historyRequests.map((request) => request.uri.queryParameters['db']),
+        ['11', '12', '13'],
+      );
+      expect(
+        historyRequests.map((request) => request.uri.queryParameters['grpid']),
+        ['0', '9', '0'],
+      );
+      for (final request in historyRequests) {
+        expect(request.uri.origin, 'https://school.example');
+        expect(request.followRedirects, isFalse);
+      }
+    },
+  );
+
   test('Rejects cross-origin quiz pagination links and expiry', () async {
     final crossOriginApi = BrightspaceApi(
       client: Dio()
