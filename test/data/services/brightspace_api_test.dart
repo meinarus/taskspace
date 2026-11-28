@@ -538,6 +538,7 @@ void main() {
             'Next': null,
           });
         case '$coursePath/quizzes/23/attempts/':
+        case '/d2l/lms/quizzing/user/quiz_submissions.d2l':
           return ResponseBody.fromString('{}', 403);
         default:
           throw StateError('Unexpected request to ${request.uri.path}');
@@ -701,6 +702,130 @@ void main() {
       }
     },
   );
+
+  test('Confirms matching quiz submission links after the attempts API denies access', () async {
+    const root = '/d2l/api/le/1.82';
+    const submissions = '/d2l/lms/quizzing/user/quiz_submissions.d2l';
+    const attempt = '/d2l/lms/quizzing/user/quiz_submissions_attempt.d2l';
+    String attemptLink(String url, String query) =>
+        '<tr><td><a href="$url?$query">Attempt</a></td><td></td></tr>';
+    final adapter = FixtureAdapter((request) {
+      final uri = request.uri;
+      switch (uri.path) {
+        case '$root/101/dropbox/folders/':
+        case '$root/102/dropbox/folders/':
+          return json(<Object>[]);
+        case '$root/101/quizzes/':
+          return json([
+            for (var id = 21; id <= 25; id++)
+              {'QuizId': id, 'Name': 'Quiz $id'},
+          ]);
+        case '$root/102/quizzes/':
+          return json([
+            {'QuizId': 31, 'Name': 'Quiz 31'},
+          ]);
+        case '$root/101/quizzes/21/attempts/':
+          return ResponseBody.fromString(
+            '{"detail":"Not authorized for [ orgUnitId: 101, securityVariableName: Quizzing.GradeAttempts ]"}',
+            403,
+          );
+        case '$root/102/quizzes/31/attempts/':
+          return json({
+            'Objects': [
+              {'QuizId': 31, 'UserId': 42, 'Completed': '2026-11-25T11:30:00Z'},
+            ],
+            'Next': null,
+          });
+        case submissions:
+          final id = uri.queryParameters['qi'];
+          if (id == '25') return ResponseBody.fromString('', 302);
+          final rows = switch (id) {
+            '21' || '22' => attemptLink(
+              attempt,
+              'isprv=&amp;qi=$id&amp;ai=221&amp;ou=101&amp;fromSubmissionsList=1',
+            ),
+            '23' =>
+              attemptLink(
+                    'https://other.example$attempt',
+                    'qi=23&amp;ai=100&amp;ou=101&amp;fromSubmissionsList=1',
+                  ) +
+                  attemptLink(
+                    attempt,
+                    'qi=99&amp;ai=101&amp;ou=101&amp;fromSubmissionsList=1',
+                  ) +
+                  attemptLink(
+                    attempt,
+                    'qi=23&amp;ai=102&amp;ou=999&amp;fromSubmissionsList=1',
+                  ) +
+                  attemptLink(
+                    attempt,
+                    'qi=23&amp;ai=0&amp;ou=101&amp;fromSubmissionsList=1',
+                  ) +
+                  attemptLink(attempt, 'qi=23&amp;ai=103&amp;ou=101'),
+            '24' => '<tr><td>Attempt 1</td></tr>',
+            _ => throw StateError('Unexpected quiz submissions page'),
+          };
+          return ResponseBody.fromString(
+            '<table>$rows</table>',
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+            },
+          );
+        default:
+          throw StateError('Unexpected request to ${uri.path}');
+      }
+    });
+    final api = BrightspaceApi(client: Dio()..httpClientAdapter = adapter);
+    addTearDown(api.close);
+
+    final before = DateTime.now();
+    final result = await api.loadCoursework(
+      'https://school.example',
+      '1.82',
+      testCredentials,
+      const [
+        BrightspaceCourse(id: '101', name: 'Course 101'),
+        BrightspaceCourse(id: '102', name: 'Course 102'),
+      ],
+      userId: '42',
+    );
+    final after = DateTime.now();
+    final dates = {
+      for (final item in result.items) item.itemId: item.completedAt,
+    };
+    for (final id in ['21', '22']) {
+      final completed = dates[id]!;
+      expect(completed.isBefore(before), isFalse);
+      expect(completed.isAfter(after), isFalse);
+    }
+    for (final id in ['23', '24', '25']) {
+      expect(dates[id], isNull);
+    }
+    expect(dates['31'], DateTime.utc(2026, 11, 25, 11, 30).toLocal());
+    expect(result.completionUnavailableCourseIds, {'101'});
+    expect(
+      adapter.requests
+          .map((request) => request.uri.path)
+          .where((path) => path.endsWith('/attempts/')),
+      ['$root/101/quizzes/21/attempts/', '$root/102/quizzes/31/attempts/'],
+    );
+    expect(
+      adapter.requests.any((request) => request.uri.path == attempt),
+      isFalse,
+    );
+    final submissionRequests = adapter.requests.where(
+      (request) => request.uri.path == submissions,
+    );
+    expect(
+      submissionRequests.map((request) => request.uri.queryParameters['qi']),
+      ['21', '22', '23', '24', '25'],
+    );
+    for (final request in submissionRequests) {
+      expect(request.uri.queryParameters['ou'], '101');
+      expect(request.followRedirects, isFalse);
+    }
+  });
 
   test('Rejects cross-origin quiz pagination links and expiry', () async {
     final crossOriginApi = BrightspaceApi(

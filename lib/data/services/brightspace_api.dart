@@ -48,8 +48,15 @@ class BrightspaceApi {
   final Dio _client;
   static const _assignmentsPage = '/d2l/lms/dropbox/user/folders_list.d2l';
   static const _historyPage = '/d2l/lms/dropbox/user/folders_history.d2l';
+  static const _quizSubmissionsPage =
+      '/d2l/lms/quizzing/user/quiz_submissions.d2l';
+  static const _quizAttemptPage =
+      '/d2l/lms/quizzing/user/quiz_submissions_attempt.d2l';
   static final _submissionId = RegExp(r'^[1-9]\d*$');
   static final _submittedDate = RegExp(r'\d.*\d[:.]\d{2}');
+  static final _quizAttemptsPermission = RegExp(
+    r'securityVariableName:\s*Quizzing\.GradeAttempts(?=\s|\]|$)',
+  );
 
   void close() => _client.close();
 
@@ -297,6 +304,7 @@ class BrightspaceApi {
     var path = '/d2l/api/le/$leVersion/${course.id}/quizzes/';
     Map<String, String>? query;
     final visited = <String>{path};
+    var attemptsDeniedForCourse = false;
     while (true) {
       final page = await _get(
         rootUri.origin,
@@ -332,17 +340,29 @@ class BrightspaceApi {
             title: name.trim(),
             notes: _quizDescription(entry['Description']),
             dueAt: _parseDate(entry['DueDate']),
-            completedAt: await completionChecks.read(
-              course.id,
-              () => _quizCompletedAt(
+            completedAt: await completionChecks.read(course.id, () async {
+              if (!attemptsDeniedForCourse) {
+                try {
+                  return await _quizCompletedAt(
+                    rootUri,
+                    leVersion,
+                    course.id,
+                    id,
+                    userId,
+                    credentials,
+                  );
+                } on BrightspaceException catch (error) {
+                  if (error.kind != BrightspaceFailure.denied) rethrow;
+                  attemptsDeniedForCourse = error is _QuizAttemptsDenied;
+                }
+              }
+              return _quizSubmissionsCompletedAt(
                 rootUri,
-                leVersion,
                 course.id,
                 id,
-                userId,
                 credentials,
-              ),
-            ),
+              );
+            }),
           ),
         );
       }
@@ -528,6 +548,44 @@ class BrightspaceApi {
     }
   }
 
+  Future<DateTime> _quizSubmissionsCompletedAt(
+    Uri root,
+    String courseId,
+    String quizId,
+    BrightspaceCredentials credentials,
+  ) async {
+    final submissions = root.replace(
+      path: _quizSubmissionsPage,
+      queryParameters: {'qi': quizId, 'ou': courseId},
+    );
+    final page = await _getHtml(submissions, credentials);
+    if (page != null) {
+      for (final anchor in page.querySelectorAll('tr td a[href]')) {
+        final href = Uri.tryParse(anchor.attributes['href']!);
+        if (href == null) continue;
+        final link = submissions.resolveUri(href);
+        if (link.scheme != root.scheme ||
+            link.host != root.host ||
+            link.port != root.port ||
+            link.userInfo.isNotEmpty ||
+            link.path != _quizAttemptPage) {
+          continue;
+        }
+        final parameters = link.queryParametersAll;
+        final attemptId = parameters['ai']?.singleOrNull;
+        if (parameters['ou']?.singleOrNull == courseId &&
+            parameters['qi']?.singleOrNull == quizId &&
+            parameters['fromSubmissionsList']?.singleOrNull == '1' &&
+            attemptId != null &&
+            _submissionId.hasMatch(attemptId)) {
+          // The submissions list confirms completion without a timestamp.
+          return DateTime.now();
+        }
+      }
+    }
+    throw const BrightspaceException(BrightspaceFailure.denied);
+  }
+
   static DateTime? _parseDate(Object? raw) {
     if (raw == null) return null;
     if (raw is! String) _invalid();
@@ -675,6 +733,9 @@ class BrightspaceApi {
     }
     if (allowUnavailable && (status == 403 || status == 404)) return null;
     if (status == 403) {
+      if (body is String && _quizAttemptsPermission.hasMatch(body)) {
+        throw const _QuizAttemptsDenied();
+      }
       throw const BrightspaceException(BrightspaceFailure.denied);
     }
     if (status == 429 || status >= 500) {
@@ -709,6 +770,10 @@ class BrightspaceApi {
 
   static Never _invalid() =>
       throw const BrightspaceException(BrightspaceFailure.invalidResponse);
+}
+
+class _QuizAttemptsDenied extends BrightspaceException {
+  const _QuizAttemptsDenied() : super(BrightspaceFailure.denied);
 }
 
 class _CompletionChecks {
