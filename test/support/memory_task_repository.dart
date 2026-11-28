@@ -7,6 +7,7 @@ import 'package:taskspace/domain/models/reminder.dart';
 
 class MemoryTaskRepository implements TaskRepository {
   final records = <int, PlannerTask>{};
+  final _brightspaceSourceNotes = <int, String>{};
   final _changes = StreamController<List<PlannerTask>>.broadcast();
   int _nextId = 1;
   bool failWrites = false;
@@ -55,6 +56,7 @@ class MemoryTaskRepository implements TaskRepository {
   Future<void> deleteTask(int id) async {
     _checkWrite();
     records.remove(id);
+    _brightspaceSourceNotes.remove(id);
     _changes.add(records.values.toList());
   }
 
@@ -104,8 +106,7 @@ class MemoryTaskRepository implements TaskRepository {
   }
 
   @override
-  Future<({int imported, int updated, int unchanged})>
-  syncBrightspaceCoursework(
+  Future<BrightspaceCourseworkChanges> syncBrightspaceCoursework(
     String origin,
     List<BrightspaceCourseworkItem> items,
     DateTime syncedAt,
@@ -124,6 +125,7 @@ class MemoryTaskRepository implements TaskRepository {
           ): task,
     };
     final seenKeys = <(String, BrightspaceItemKind, String)>{};
+    final completedTaskIds = <int>[];
     var imported = 0;
     var updated = 0;
     var unchanged = 0;
@@ -136,19 +138,21 @@ class MemoryTaskRepository implements TaskRepository {
 
       final notes = item.notes.trim();
       final dueAt = item.dueAt?.toLocal();
+      final completedAt = item.completedAt?.toLocal();
       final existing = existingByKey[key];
       if (existing == null) {
         final id = _nextId++;
+        _brightspaceSourceNotes[id] = notes;
         records[id] = PlannerTask(
           id: id,
           title: title,
           notes: notes,
           dueAt: dueAt,
           priority: TaskPriority.medium,
-          isCompleted: false,
+          isCompleted: completedAt != null,
           createdAt: syncedAt,
           updatedAt: syncedAt,
-          completedAt: null,
+          completedAt: completedAt,
           brightspaceOrigin: origin,
           brightspaceCourseId: item.courseId,
           brightspaceItemKind: item.kind,
@@ -157,20 +161,26 @@ class MemoryTaskRepository implements TaskRepository {
         );
         imported++;
       } else {
+        final nextNotes = existing.notes == _brightspaceSourceNotes[existing.id]
+            ? notes
+            : existing.notes;
+        _brightspaceSourceNotes[existing.id] = notes;
+        final newlyCompleted = !existing.isCompleted && completedAt != null;
         final changed =
             existing.title != title ||
-            existing.notes != notes ||
-            existing.dueAt != dueAt;
+            existing.notes != nextNotes ||
+            existing.dueAt != dueAt ||
+            newlyCompleted;
         records[existing.id] = PlannerTask(
           id: existing.id,
           title: title,
-          notes: notes,
+          notes: nextNotes,
           dueAt: dueAt,
           priority: existing.priority,
-          isCompleted: existing.isCompleted,
+          isCompleted: existing.isCompleted || newlyCompleted,
           createdAt: existing.createdAt,
           updatedAt: changed ? syncedAt : existing.updatedAt,
-          completedAt: existing.completedAt,
+          completedAt: newlyCompleted ? completedAt : existing.completedAt,
           subjectId: existing.subjectId,
           folderId: existing.folderId,
           labelIds: existing.labelIds,
@@ -181,6 +191,7 @@ class MemoryTaskRepository implements TaskRepository {
           brightspaceItemId: existing.brightspaceItemId,
           brightspaceSyncedAt: syncedAt,
         );
+        if (newlyCompleted) completedTaskIds.add(existing.id);
         if (changed) {
           updated++;
         } else {
@@ -189,7 +200,12 @@ class MemoryTaskRepository implements TaskRepository {
       }
     }
     _changes.add(records.values.toList());
-    return (imported: imported, updated: updated, unchanged: unchanged);
+    return (
+      imported: imported,
+      updated: updated,
+      unchanged: unchanged,
+      completedTaskIds: List<int>.unmodifiable(completedTaskIds),
+    );
   }
 
   void _checkWrite() {
@@ -239,6 +255,7 @@ class MemoryTaskRepository implements TaskRepository {
 
   void replaceAll(List<PlannerTask> items) {
     records.clear();
+    _brightspaceSourceNotes.clear();
     var maxId = 0;
     for (final task in items) {
       records[task.id] = task;

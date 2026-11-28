@@ -55,6 +55,9 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
+      // Background coursework sync writes through a separate connection.
+      ref.invalidate(tasksProvider);
+      ref.invalidate(taskProvider);
       unawaited(ref.read(brightspaceActionsProvider.notifier).autoSync());
     }
   }

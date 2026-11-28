@@ -50,6 +50,7 @@ class Tasks extends Table {
       intEnum<BrightspaceItemKind>().nullable()();
   TextColumn get brightspaceItemId => text().nullable()();
   DateTimeColumn get brightspaceSyncedAt => dateTime().nullable()();
+  TextColumn get brightspaceSourceNotes => text().nullable()();
 }
 
 class TaskLabels extends Table {
@@ -83,7 +84,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -124,6 +125,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 6) {
           await migrator.addColumn(tasks, tasks.repeat);
           await migrator.addColumn(tasks, tasks.repeatDay);
+        }
+        if (from < 7) {
+          await migrator.addColumn(tasks, tasks.brightspaceSourceNotes);
         }
       });
     },

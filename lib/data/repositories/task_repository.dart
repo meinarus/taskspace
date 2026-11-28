@@ -1,6 +1,13 @@
 import '../../domain/models/brightspace_coursework.dart';
 import '../../domain/models/planner_task.dart';
 
+typedef BrightspaceCourseworkChanges = ({
+  int imported,
+  int updated,
+  int unchanged,
+  List<int> completedTaskIds,
+});
+
 abstract class TaskRepository {
   Stream<List<PlannerTask>> watchTasks();
   Future<PlannerTask?> getTask(int id);
@@ -10,8 +17,7 @@ abstract class TaskRepository {
 
   /// Returns the next occurrence's ID if completing the task creates one.
   Future<int?> setCompleted(int id, bool completed);
-  Future<({int imported, int updated, int unchanged})>
-  syncBrightspaceCoursework(
+  Future<BrightspaceCourseworkChanges> syncBrightspaceCoursework(
     String origin,
     List<BrightspaceCourseworkItem> items,
     DateTime syncedAt,

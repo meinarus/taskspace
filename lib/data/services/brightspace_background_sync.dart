@@ -15,6 +15,7 @@ import '../repositories/task_repository.dart';
 import 'brightspace_api.dart';
 import 'brightspace_storage.dart';
 import 'home_widget_updater.dart';
+import 'reminder_scheduler.dart';
 
 class BrightspaceSyncOutcome {
   const BrightspaceSyncOutcome({this.summary, this.retryLater = false});
@@ -26,6 +27,7 @@ class BrightspaceSyncOutcome {
 Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
   required BrightspaceRepository brightspace,
   required TaskRepository tasks,
+  required ReminderScheduler reminders,
   DateTime Function()? clock,
   bool requireAutoSyncEnabled = false,
   Duration? minInterval,
@@ -53,6 +55,9 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
     fetched.items,
     now,
   );
+  for (final taskId in counts.completedTaskIds) {
+    await reminders.cancelTaskReminder(taskId);
+  }
   await brightspace.recordSync(now);
   return BrightspaceSyncOutcome(
     summary: BrightspaceSyncSummary(
@@ -61,6 +66,8 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
       unchangedCount: counts.unchanged,
       courseCount: account.selectedCourseIds.length,
       partialCourseCount: fetched.partialCourseIds.length,
+      completionUnavailableCourseCount:
+          fetched.completionUnavailableCourseIds.length,
       syncedAt: now,
     ),
   );
@@ -83,6 +90,7 @@ void brightspaceWorkmanagerDispatcher() {
       await runBrightspaceCourseworkSync(
         brightspace: brightspace,
         tasks: tasks,
+        reminders: LocalReminderScheduler(),
         requireAutoSyncEnabled: true,
       );
       await LocalHomeWidgetUpdater().updateWidgets(

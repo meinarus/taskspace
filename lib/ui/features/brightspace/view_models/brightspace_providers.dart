@@ -6,6 +6,7 @@ import '../../../../app/providers.dart';
 import '../../../../data/services/brightspace_background_sync.dart';
 import '../../../../domain/models/brightspace_account.dart';
 import '../../../../domain/models/brightspace_coursework.dart';
+import '../../tasks/view_models/task_providers.dart';
 
 final brightspaceAccountProvider =
     FutureProvider.autoDispose<BrightspaceAccount?>((ref) {
@@ -80,10 +81,12 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
       final outcome = await runBrightspaceCourseworkSync(
         brightspace: ref.read(brightspaceRepositoryProvider),
         tasks: ref.read(taskRepositoryProvider),
+        reminders: ref.read(reminderSchedulerProvider),
       );
       summary = outcome.summary;
       if (ref.mounted && summary != null) {
         ref.read(brightspaceSyncSummaryProvider.notifier).setSummary(summary);
+        ref.invalidate(taskProvider);
       }
     });
     return ok ? summary : null;
@@ -105,6 +108,7 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
       final outcome = await runBrightspaceCourseworkSync(
         brightspace: brightspace,
         tasks: ref.read(taskRepositoryProvider),
+        reminders: ref.read(reminderSchedulerProvider),
         requireAutoSyncEnabled: true,
         minInterval: force ? null : autoSyncInterval,
       );
@@ -113,6 +117,7 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
             .read(brightspaceSyncSummaryProvider.notifier)
             .setSummary(outcome.summary);
         ref.invalidate(brightspaceAccountProvider);
+        ref.invalidate(taskProvider);
       }
       return outcome.summary;
     } on BrightspaceException catch (error) {

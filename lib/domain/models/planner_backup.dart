@@ -36,6 +36,7 @@ class BackupTaskRecord {
     this.brightspaceItemKind,
     this.brightspaceItemId,
     this.brightspaceSyncedAt,
+    this.brightspaceSourceNotes,
   });
 
   final int id;
@@ -58,6 +59,7 @@ class BackupTaskRecord {
   final BrightspaceItemKind? brightspaceItemKind;
   final String? brightspaceItemId;
   final DateTime? brightspaceSyncedAt;
+  final String? brightspaceSourceNotes;
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -80,6 +82,8 @@ class BackupTaskRecord {
     'brightspaceItemKind': brightspaceItemKind?.name,
     'brightspaceItemId': brightspaceItemId,
     'brightspaceSyncedAt': brightspaceSyncedAt?.toUtc().toIso8601String(),
+    if (brightspaceSourceNotes != null)
+      'brightspaceSourceNotes': brightspaceSourceNotes,
   };
 }
 
@@ -439,6 +443,12 @@ class PlannerBackup {
         entry['brightspaceSyncedAt'],
         'brightspaceSyncedAt',
       );
+      final sourceNotes = entry['brightspaceSourceNotes'];
+      if (sourceNotes != null && sourceNotes is! String) {
+        throw const PlannerBackupException(
+          'Backup contains invalid Brightspace source notes.',
+        );
+      }
       final hasAnyBs =
           origin != null ||
           courseId != null ||
@@ -500,6 +510,7 @@ class PlannerBackup {
           brightspaceItemKind: itemKind,
           brightspaceItemId: itemId,
           brightspaceSyncedAt: syncedAt,
+          brightspaceSourceNotes: hasAllBs ? sourceNotes as String? : null,
         ),
       );
     }

@@ -190,7 +190,9 @@ void main() {
             itemId: 'a1',
             kind: BrightspaceItemKind.assignment,
             title: 'Graph Lab',
+            notes: 'Upload the source code.',
             dueAt: DateTime(2026, 11, 28, 23, 59),
+            completedAt: DateTime(2026, 11, 22, 8),
           ),
         ], DateTime(2026, 11, 23, 8, 0));
 
@@ -221,6 +223,12 @@ void main() {
         await organization.create(OrganizationKind.folder, 'Temporary Folder');
 
         final parsed = PlannerBackup.parseJson(json);
+        expect(
+          parsed.tasks
+              .singleWhere((task) => task.title == 'Graph Lab')
+              .brightspaceSourceNotes,
+          'Upload the source code.',
+        );
         final result = await backupRepo.restoreBackup(parsed);
         expect(result.taskCount, 2);
         expect(result.scheduleCount, 1);
@@ -241,6 +249,8 @@ void main() {
           (t) => t.title == 'Graph Lab',
         );
         expect(restoredBs.brightspaceOrigin, 'https://lms.example.edu');
+        expect(restoredBs.isCompleted, isTrue);
+        expect(restoredBs.completedAt, DateTime(2026, 11, 22, 8));
 
         final restoredSchedules = await schedules.watchSchedules().first;
         expect(restoredSchedules, hasLength(1));
