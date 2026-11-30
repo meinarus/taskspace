@@ -265,5 +265,135 @@ void main() {
         );
       },
     );
+
+    test('merges backup records without overwriting local items and preserves doAt', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final organization = DriftOrganizationRepository(db);
+      final tasks = DriftTaskRepository(db);
+      final schedules = DriftScheduleRepository(db);
+      final backupRepo = DriftBackupRepository(db);
+
+      final mathId = await organization.create(
+        OrganizationKind.subject,
+        'Math',
+      );
+      await tasks.createTask(
+        TaskDraft(
+          title: 'Existing Local Task',
+          dueAt: DateTime(2026, 11, 28, 23, 59),
+          doAt: DateTime(2026, 11, 26),
+          subjectId: mathId,
+        ),
+      );
+      await schedules.createSchedules([
+        ClassScheduleDraft(
+          subjectId: mathId,
+          day: Weekday.monday,
+          startMinutes: 9 * 60,
+          endMinutes: 10 * 60,
+        ),
+      ]);
+
+      final backup = PlannerBackup(
+        exportedAt: DateTime(2026, 11, 25),
+        subjects: const [
+          OrganizationItem(
+            id: 10,
+            name: 'math',
+            kind: OrganizationKind.subject,
+          ),
+          OrganizationItem(
+            id: 11,
+            name: 'Physics',
+            kind: OrganizationKind.subject,
+          ),
+        ],
+        folders: const [],
+        labels: const [],
+        tasks: [
+          BackupTaskRecord(
+            id: 1,
+            title: 'Existing Local Task',
+            notes: '',
+            dueAt: DateTime(2026, 11, 28, 23, 59),
+            doAt: DateTime(2026, 11, 26),
+            priority: TaskPriority.medium,
+            isCompleted: false,
+            createdAt: DateTime(2026, 11, 20),
+            updatedAt: DateTime(2026, 11, 20),
+            completedAt: null,
+            subjectId: 10,
+            folderId: null,
+            labelIds: const [],
+            reminderMinutesBefore: null,
+          ),
+          BackupTaskRecord(
+            id: 2,
+            title: 'Imported Physics Lab',
+            notes: 'Bring calculator',
+            dueAt: DateTime(2026, 11, 30, 17),
+            doAt: DateTime(2026, 11, 29),
+            priority: TaskPriority.high,
+            isCompleted: false,
+            createdAt: DateTime(2026, 11, 21),
+            updatedAt: DateTime(2026, 11, 21),
+            completedAt: null,
+            subjectId: 11,
+            folderId: null,
+            labelIds: const [],
+            reminderMinutesBefore: 30,
+          ),
+        ],
+        schedules: [
+          BackupScheduleRecord(
+            id: 1,
+            subjectId: 10,
+            dayOfWeek: 1,
+            startMinutes: 9 * 60,
+            endMinutes: 10 * 60,
+            location: '',
+            reminderMinutesBefore: null,
+            createdAt: DateTime(2026, 11, 20),
+            updatedAt: DateTime(2026, 11, 20),
+          ),
+          BackupScheduleRecord(
+            id: 2,
+            subjectId: 11,
+            dayOfWeek: 3,
+            startMinutes: 13 * 60,
+            endMinutes: 14 * 60 + 30,
+            location: 'Lab 2',
+            reminderMinutesBefore: 15,
+            createdAt: DateTime(2026, 11, 21),
+            updatedAt: DateTime(2026, 11, 21),
+          ),
+        ],
+      );
+
+      final parsed = PlannerBackup.parseJson(backup.toJsonString());
+      final merged = await backupRepo.restoreBackup(
+        parsed,
+        mode: BackupRestoreMode.merge,
+      );
+      expect(merged.groupCount, 1); // Only Physics added; math reused.
+      expect(merged.taskCount, 1); // Duplicate local task skipped.
+      expect(merged.scheduleCount, 1); // Duplicate Monday schedule skipped.
+
+      final allTasks = await tasks.watchTasks().first;
+      expect(allTasks, hasLength(2));
+      final imported = allTasks.singleWhere(
+        (t) => t.title == 'Imported Physics Lab',
+      );
+      expect(imported.doAt, DateTime(2026, 11, 29));
+      expect(imported.reminderMinutesBefore, 30);
+
+      final allSchedules = await schedules.watchSchedules().first;
+      expect(allSchedules, hasLength(2));
+      expect(
+        allSchedules.map((s) => s.subjectName),
+        containsAll(['Math', 'Physics']),
+      );
+    });
   });
 }

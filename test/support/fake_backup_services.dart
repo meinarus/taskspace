@@ -1,5 +1,6 @@
 import 'package:taskspace/data/repositories/backup_repository.dart';
 import 'package:taskspace/data/services/backup_file_service.dart';
+import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/class_schedule.dart';
 import 'package:taskspace/domain/models/planner_backup.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
@@ -36,6 +37,7 @@ class MemoryBackupRepository implements BackupRepository {
             title: task.title,
             notes: task.notes,
             dueAt: task.dueAt,
+            doAt: task.doAt,
             priority: task.priority,
             isCompleted: task.isCompleted,
             createdAt: task.createdAt,
@@ -72,11 +74,18 @@ class MemoryBackupRepository implements BackupRepository {
   }
 
   @override
-  Future<BackupRestoreResult> restoreBackup(PlannerBackup backup) async {
+  Future<BackupRestoreResult> restoreBackup(
+    PlannerBackup backup, {
+    BackupRestoreMode mode = BackupRestoreMode.replace,
+  }) async {
     if (failNextRestore) {
       failNextRestore = false;
       throw StateError('Simulated restore failure');
     }
+    if (mode == BackupRestoreMode.merge) {
+      return _merge(backup);
+    }
+
     final allGroups = [...backup.subjects, ...backup.folders, ...backup.labels];
     organization.replaceAll(allGroups);
 
@@ -91,6 +100,7 @@ class MemoryBackupRepository implements BackupRepository {
           title: item.title,
           notes: item.notes,
           dueAt: item.dueAt,
+          doAt: item.doAt,
           priority: item.priority,
           isCompleted: item.isCompleted,
           createdAt: item.createdAt,
@@ -130,6 +140,179 @@ class MemoryBackupRepository implements BackupRepository {
       taskCount: backup.tasks.length,
       scheduleCount: backup.schedules.length,
       groupCount: backup.groupCount,
+    );
+  }
+
+  Future<BackupRestoreResult> _merge(PlannerBackup backup) async {
+    final catalog = organization.catalog;
+    var addedGroups = 0;
+
+    Future<Map<int, int>> mergeKind(
+      OrganizationKind kind,
+      List<OrganizationItem> items,
+    ) async {
+      final byName = {
+        for (final existing in catalog.ofKind(kind))
+          existing.name.trim().toLowerCase(): existing.id,
+      };
+      final map = <int, int>{};
+      for (final item in items) {
+        final key = item.name.trim().toLowerCase();
+        final existing = byName[key];
+        if (existing != null) {
+          map[item.id] = existing;
+        } else {
+          final created = await organization.create(kind, item.name);
+          byName[key] = created;
+          map[item.id] = created;
+          addedGroups++;
+        }
+      }
+      return map;
+    }
+
+    final subjectMap = await mergeKind(
+      OrganizationKind.subject,
+      backup.subjects,
+    );
+    final folderMap = await mergeKind(OrganizationKind.folder, backup.folders);
+    final labelMap = await mergeKind(OrganizationKind.label, backup.labels);
+
+    final existingTasks = tasks.records.values.toList();
+    final bsKeys = <(String, String, BrightspaceItemKind, String)>{
+      for (final row in existingTasks)
+        if (row.isBrightspaceImported)
+          (
+            row.brightspaceOrigin!,
+            row.brightspaceCourseId!,
+            row.brightspaceItemKind!,
+            row.brightspaceItemId!,
+          ),
+    };
+    final manualKeys = <(String, DateTime?, DateTime?, int?)>{
+      for (final row in existingTasks)
+        if (!row.isBrightspaceImported)
+          (row.title.trim().toLowerCase(), row.dueAt, row.doAt, row.subjectId),
+    };
+
+    var nextTaskId = existingTasks.fold<int>(
+      0,
+      (max, item) => item.id > max ? item.id : max,
+    );
+    final mergedTasks = List<PlannerTask>.from(existingTasks);
+    var addedTasks = 0;
+    for (final item in backup.tasks) {
+      final mappedSubjectId = item.subjectId == null
+          ? null
+          : subjectMap[item.subjectId!];
+      final mappedFolderId = item.folderId == null
+          ? null
+          : folderMap[item.folderId!];
+      final hasBs =
+          item.brightspaceOrigin != null &&
+          item.brightspaceCourseId != null &&
+          item.brightspaceItemKind != null &&
+          item.brightspaceItemId != null;
+      if (hasBs) {
+        final key = (
+          item.brightspaceOrigin!,
+          item.brightspaceCourseId!,
+          item.brightspaceItemKind!,
+          item.brightspaceItemId!,
+        );
+        if (!bsKeys.add(key)) continue;
+      } else {
+        final key = (
+          item.title.trim().toLowerCase(),
+          item.dueAt,
+          item.doAt,
+          mappedSubjectId,
+        );
+        if (!manualKeys.add(key)) continue;
+      }
+      nextTaskId++;
+      mergedTasks.add(
+        PlannerTask(
+          id: nextTaskId,
+          title: item.title,
+          notes: item.notes,
+          dueAt: item.dueAt,
+          doAt: item.doAt,
+          priority: item.priority,
+          isCompleted: item.isCompleted,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+          completedAt: item.completedAt,
+          subjectId: mappedSubjectId,
+          folderId: mappedFolderId,
+          labelIds: [
+            for (final labelId in item.labelIds)
+              if (labelMap[labelId] != null) labelMap[labelId]!,
+          ],
+          reminderMinutesBefore: item.reminderMinutesBefore,
+          repeat: item.repeat,
+          repeatDay: item.repeatDay,
+          brightspaceOrigin: item.brightspaceOrigin,
+          brightspaceCourseId: item.brightspaceCourseId,
+          brightspaceItemKind: item.brightspaceItemKind,
+          brightspaceItemId: item.brightspaceItemId,
+          brightspaceSyncedAt: item.brightspaceSyncedAt,
+        ),
+      );
+      addedTasks++;
+    }
+    tasks.replaceAll(mergedTasks);
+
+    final updatedCatalog = organization.catalog;
+    final existingSchedules = schedules.records.values.toList();
+    final scheduleKeys = <(int, int, int, int)>{
+      for (final row in existingSchedules)
+        (row.subjectId, row.day.isoDay, row.startMinutes, row.endMinutes),
+    };
+    var nextScheduleId = existingSchedules.fold<int>(
+      0,
+      (max, item) => item.id > max ? item.id : max,
+    );
+    final mergedSchedules = List<ClassScheduleEntry>.from(existingSchedules);
+    var addedSchedules = 0;
+    for (final entry in backup.schedules) {
+      final mappedSubjectId = subjectMap[entry.subjectId];
+      if (mappedSubjectId == null) continue;
+      final key = (
+        mappedSubjectId,
+        entry.dayOfWeek,
+        entry.startMinutes,
+        entry.endMinutes,
+      );
+      if (!scheduleKeys.add(key)) continue;
+      nextScheduleId++;
+      mergedSchedules.add(
+        ClassScheduleEntry(
+          id: nextScheduleId,
+          subjectId: mappedSubjectId,
+          subjectName:
+              updatedCatalog.nameOf(
+                OrganizationKind.subject,
+                mappedSubjectId,
+              ) ??
+              '',
+          day: Weekday.fromIso(entry.dayOfWeek),
+          startMinutes: entry.startMinutes,
+          endMinutes: entry.endMinutes,
+          location: entry.location,
+          reminderMinutesBefore: entry.reminderMinutesBefore,
+          createdAt: entry.createdAt,
+          updatedAt: entry.updatedAt,
+        ),
+      );
+      addedSchedules++;
+    }
+    schedules.replaceAll(mergedSchedules);
+
+    return BackupRestoreResult(
+      taskCount: addedTasks,
+      scheduleCount: addedSchedules,
+      groupCount: addedGroups,
     );
   }
 }

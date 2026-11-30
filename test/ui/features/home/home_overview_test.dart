@@ -219,8 +219,8 @@ void main() {
         final fixedNow = DateTime(2026, 11, 23, 9, 30); // Monday 9:30 AM
         await launch(tester, fixedNow: fixedNow);
 
-        expect(find.text('No overdue tasks.'), findsOneWidget);
-        expect(find.text('No classes scheduled for today.'), findsOneWidget);
+        expect(find.text('Today'), findsOneWidget);
+        expect(find.text('Nothing scheduled for today.'), findsOneWidget);
         expect(
           find.text('No upcoming deadlines in the next 7 days.'),
           findsOneWidget,
@@ -266,13 +266,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(
-          find.text('1 class today · 1 overdue · 1 upcoming'),
-          findsOneWidget,
-        );
+        expect(find.text('0 due today'), findsOneWidget);
+        expect(find.text('1 overdue'), findsOneWidget);
+        expect(find.text('1 upcoming'), findsOneWidget);
         expect(find.text('Submit Proposal'), findsOneWidget);
         expect(find.text('Final Exam'), findsNothing);
-        expect(find.textContaining('In progress'), findsOneWidget);
+        expect(find.text('NOW'), findsOneWidget);
         expect(find.text('Room 302'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Lab Exercise 4'),
@@ -289,20 +288,20 @@ void main() {
         // Completing an overdue task removes it from Overdue tasks.
         await tester.tap(find.byType(Checkbox).first);
         await tester.pumpAndSettle();
-        expect(find.text('No overdue tasks.'), findsOneWidget);
+        expect(find.text('1 overdue'), findsNothing);
         expect(find.text('Submit Proposal'), findsNothing);
 
-        // Tap Today's class to open Edit class screen.
+        // Tap Today's class in timeline to open Edit class screen.
         await tester.tap(find.text('Software Engineering 2').first);
         await tester.pumpAndSettle();
         expect(find.text('Edit class'), findsOneWidget);
         await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
 
-        // Tap View schedule shortcut to switch to Schedule tab.
-        await tester.tap(find.text('View schedule'));
+        // Tap Schedule shortcut to switch to Schedule tab.
+        await tester.tap(find.widgetWithText(TextButton, 'Schedule'));
         await tester.pumpAndSettle();
-        expect(find.widgetWithText(AppBar, 'Class schedule'), findsOneWidget);
+        expect(find.widgetWithText(AppBar, 'Schedule'), findsOneWidget);
 
         // Switch back to Home, then use All tasks shortcut to open Tasks tab.
         await tester.tap(
@@ -355,7 +354,7 @@ void main() {
       );
 
       await launch(tester, fixedNow: fixedNow, largeText: true);
-      expect(find.widgetWithText(AppBar, 'Home'), findsOneWidget);
+      expect(find.text('Today'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

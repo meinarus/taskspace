@@ -3,13 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
+import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/ui/features/organization/view_models/organization_providers.dart';
 import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
 import 'support/fake_home_widget_updater.dart';
 
 void main() {
-  testWidgets('App starts on Home overview with bottom navigation tabs', (
+  testWidgets('App starts on Home overview with 4 bottom navigation tabs', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -17,17 +19,19 @@ void main() {
         overrides: [
           tasksProvider.overrideWith((ref) => Stream.value(const [])),
           schedulesProvider.overrideWith((ref) => Stream.value(const [])),
+          organizationCatalogProvider.overrideWith(
+            (ref) => Stream.value(const OrganizationCatalog()),
+          ),
         ],
         child: const TaskspaceApp(),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.widgetWithText(AppBar, 'Home'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('Overdue tasks'), findsOneWidget);
-    expect(find.text('Today’s classes'), findsOneWidget);
-    expect(find.text('Upcoming deadlines'), findsOneWidget);
+    expect(find.text('Today timeline'), findsOneWidget);
+    expect(find.text('Upcoming'), findsOneWidget);
 
     await tester.tap(
       find.descendant(
@@ -42,23 +46,23 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byType(NavigationBar),
-        matching: find.text('Planner'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Planner'), findsOneWidget);
-    expect(find.text('No classes scheduled for this date.'), findsOneWidget);
-    expect(find.text('No tasks due on this date.'), findsOneWidget);
-
-    await tester.tap(
-      find.descendant(
-        of: find.byType(NavigationBar),
         matching: find.text('Schedule'),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Class schedule'), findsOneWidget);
-    expect(find.text('No classes scheduled yet'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Schedule'), findsOneWidget);
+    expect(find.text('Nothing scheduled'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Settings'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Settings'), findsOneWidget);
+    expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('Organization'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -75,6 +79,9 @@ void main() {
           overrides: [
             tasksProvider.overrideWith((ref) => Stream.value(const [])),
             schedulesProvider.overrideWith((ref) => Stream.value(const [])),
+            organizationCatalogProvider.overrideWith(
+              (ref) => Stream.value(const OrganizationCatalog()),
+            ),
             homeWidgetUpdaterProvider.overrideWithValue(updater),
           ],
           child: const TaskspaceApp(),
@@ -87,7 +94,7 @@ void main() {
 
       updater.emitClick(Uri.parse('taskspace://widget/schedule'));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'Class schedule'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Schedule'), findsOneWidget);
     },
   );
 }
