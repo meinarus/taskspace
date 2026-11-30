@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
+import 'package:taskspace/app/router.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/organization/view_models/organization_providers.dart';
@@ -42,6 +43,14 @@ Future<void> selectGroup(
   await tester.tap(finder);
   await tester.pumpAndSettle();
   await tester.tap(find.text(name).last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> openNewTaskForm(WidgetTester tester) async {
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(TaskspaceApp)),
+  );
+  container.read(routerProvider).push('/tasks/new');
   await tester.pumpAndSettle();
 }
 
@@ -120,7 +129,7 @@ void main() {
   );
 
   testWidgets(
-    'Assigns a subject folder and multiple labels then clears them when editing',
+    'Assigns a subject folder and multiple tags then clears them when editing',
     (tester) async {
       final subject = await organization.create(
         OrganizationKind.subject,
@@ -136,7 +145,7 @@ void main() {
         'Project',
       );
       await launch(tester);
-      await tapText(tester, 'New task');
+      await openNewTaskForm(tester);
       await tester.enterText(
         find.byKey(const ValueKey('task-title')),
         'Read the handout',
@@ -184,17 +193,25 @@ void main() {
       );
       await tasks.createTask(const TaskDraft(title: 'Personal task'));
       await launch(tester);
-      await tester.tap(find.byTooltip('Organize tasks'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Settings'),
+        ),
+      );
       await tester.pumpAndSettle();
+      await tapText(tester, 'Subjects');
       await tapText(tester, 'Biology');
       expect(find.text('Study cells'), findsOneWidget);
       expect(find.text('Personal task'), findsNothing);
-      await tapText(tester, 'New task');
+      await tester.tap(find.widgetWithText(FloatingActionButton, 'Add task'));
+      await tester.pumpAndSettle();
       await tester.enterText(
-        find.byKey(const ValueKey('task-title')),
+        find.byKey(const ValueKey('quick-task-title')),
         'Read about plants',
       );
-      await tapText(tester, 'Create task');
+      await tester.tap(find.byKey(const ValueKey('quick-task-submit')));
+      await tester.pumpAndSettle();
       expect(tasks.records.values.last.subjectId, subject);
     },
   );
@@ -203,7 +220,7 @@ void main() {
     'Inline creation and group deletion preserve unsaved task input',
     (tester) async {
       await launch(tester);
-      await tapText(tester, 'New task');
+      await openNewTaskForm(tester);
       await tester.enterText(
         find.byKey(const ValueKey('task-title')),
         'Keep this draft',
@@ -255,14 +272,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationBar),
-          matching: find.text('Tasks'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tapText(tester, 'New task');
+      await openNewTaskForm(tester);
       await tester.enterText(
         find.byKey(const ValueKey('task-title')),
         'Keep this title',

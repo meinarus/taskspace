@@ -72,6 +72,7 @@ class MemoryTaskRepository implements TaskRepository {
         title: previous.title,
         notes: previous.notes,
         dueAt: previous.dueAt,
+        doAt: previous.doAt,
         priority: previous.priority,
         subjectId: previous.subjectId,
         folderId: previous.folderId,
@@ -84,13 +85,20 @@ class MemoryTaskRepository implements TaskRepository {
     final repeat = previous.repeat;
     final dueAt = previous.dueAt;
     if (!completed || repeat == null || dueAt == null) return null;
+    final nextDueAt = repeat.nextDeadline(
+      dueAt,
+      now,
+      monthlyDay: previous.repeatDay,
+    );
+    final nextDoAt = previous.doAt?.add(nextDueAt.difference(dueAt));
     final nextId = _nextId++;
     _save(
       nextId,
       TaskDraft(
         title: previous.title,
         notes: previous.notes,
-        dueAt: repeat.nextDeadline(dueAt, now, monthlyDay: previous.repeatDay),
+        dueAt: nextDueAt,
+        doAt: nextDoAt,
         priority: previous.priority,
         subjectId: previous.subjectId,
         folderId: previous.folderId,
@@ -226,6 +234,7 @@ class MemoryTaskRepository implements TaskRepository {
       title: draft.title.trim(),
       notes: draft.notes.trim(),
       dueAt: draft.dueAt,
+      doAt: draft.doAt,
       priority: draft.priority,
       isCompleted: completed,
       createdAt: previous?.createdAt ?? now,

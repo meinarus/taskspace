@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
+import 'package:taskspace/app/router.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/class_schedule.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
@@ -82,7 +83,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Backup and restore'));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TaskspaceApp)),
+    );
+    container.read(routerProvider).push('/backup');
     await tester.pumpAndSettle();
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
+import 'package:taskspace/app/router.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
@@ -40,6 +41,14 @@ Future<void> launchApp(
       matching: find.text('Tasks'),
     ),
   );
+  await tester.pumpAndSettle();
+}
+
+Future<void> openFullNewTaskForm(WidgetTester tester) async {
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(TaskspaceApp)),
+  );
+  container.read(routerProvider).push('/tasks/new');
   await tester.pumpAndSettle();
 }
 
@@ -83,7 +92,7 @@ void main() {
   });
 
   testWidgets(
-    'Combines title search and filters for manual and Brightspace tasks',
+    'Combines search, quick filters, and View & Filter sheet for manual and Brightspace tasks',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -128,14 +137,6 @@ void main() {
           priority: TaskPriority.high,
         ),
       );
-      await repository.createTask(
-        const TaskDraft(
-          title: 'Read textbook',
-          notes: 'Cell',
-          subjectId: 1,
-          priority: TaskPriority.high,
-        ),
-      );
       await repository.syncBrightspaceCoursework('https://school.example', [
         const BrightspaceCourseworkItem(
           courseId: '30',
@@ -148,22 +149,42 @@ void main() {
 
       await launchApp(tester, repository, catalog: catalog);
       await tester.enterText(
-        find.widgetWithText(TextField, 'Search tasks'),
+        find.byKey(const ValueKey('task-search-field')),
         '  CELL  ',
       );
       await tester.pumpAndSettle();
       expect(find.text('Cell quiz'), findsOneWidget);
-      expect(find.text('Read textbook'), findsNothing);
+      expect(find.text('Cell notes'), findsNothing);
 
-      await tester.tap(find.byTooltip('Filter tasks'));
+      // Completed quick-filter pill shows completed tasks.
+      await tester.tap(find.text('Completed'));
       await tester.pumpAndSettle();
-      await tapText(tester, 'All subjects');
-      await tapText(tester, 'Biology');
-      await tapText(tester, 'All priorities');
-      await tapText(tester, 'High');
-      await tapText(tester, 'All statuses');
-      await tapText(tester, 'Pending');
-      await tapText(tester, 'Apply');
+      expect(find.text('Cell notes'), findsOneWidget);
+      expect(find.text('Cell report'), findsNothing);
+
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+
+      // Open View & Filter bottom sheet and filter by Subject + High priority.
+      await tester.tap(find.byTooltip('View and filter'));
+      await tester.pumpAndSettle();
+      expect(find.text('View & filter'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Biology'));
+      await tester.pumpAndSettle();
+      final sheetScrollable = find.byType(Scrollable).last;
+      final highChip = find.widgetWithText(ChoiceChip, 'High');
+      await tester.scrollUntilVisible(
+        highChip,
+        200,
+        scrollable: sheetScrollable,
+      );
+      await Scrollable.ensureVisible(tester.element(highChip), alignment: 0.3);
+      await tester.pumpAndSettle();
+      await tester.tap(highChip);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+
       expect(find.text('Cell report'), findsOneWidget);
       expect(find.text('Cell notes'), findsNothing);
       expect(find.text('Cell outline'), findsNothing);
@@ -173,69 +194,86 @@ void main() {
       await repository.setCompleted(pending, true);
       await tester.pumpAndSettle();
       expect(find.text('No matching tasks'), findsOneWidget);
-      await tapText(tester, 'Clear search and filters');
+      await tapText(tester, 'Clear filters');
       expect(find.text('No matching tasks'), findsNothing);
-      expect(find.byTooltip('Filter tasks'), findsOneWidget);
-      expect(find.text('Cell report'), findsOneWidget);
+      expect(find.text('Cell outline'), findsOneWidget);
     },
   );
 
-  testWidgets('Creates, edits, completes, reopens, and deletes a task', (
-    tester,
-  ) async {
-    await launchApp(tester, repository);
-    await tapText(tester, 'New task');
-    await enterField(tester, 'task-title', 'Write proposal');
-    await enterField(tester, 'task-notes', 'Include diagrams.');
-    await tapText(tester, 'Create task');
-    expect(find.text('Task details'), findsOneWidget);
-    expect(find.text('Write proposal'), findsOneWidget);
-    expect(repository.records.values.single.notes, 'Include diagrams.');
-    expect(repository.records, hasLength(1));
+  testWidgets(
+    'Quick Add sheet creates task with notes, then edits, completes, reopens, and deletes',
+    (tester) async {
+      await launchApp(tester, repository);
+      await tester.tap(find.widgetWithText(FloatingActionButton, 'Add task'));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Edit task'));
-    await tester.pumpAndSettle();
-    expect(
-      find.widgetWithText(TextFormField, 'Write proposal'),
-      findsOneWidget,
-    );
-    await tester.enterText(find.byType(TextFormField).first, 'Revise proposal');
-    await tapText(tester, 'Save changes');
-    expect(find.text('Revise proposal'), findsOneWidget);
-    expect(repository.records.values.single.notes, 'Include diagrams.');
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-task-title')),
+        'Write proposal',
+      );
+      await tester.tap(find.text('Details'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-task-notes')),
+        'Include diagrams.',
+      );
+      await tester.tap(find.byKey(const ValueKey('quick-task-submit')));
+      await tester.pumpAndSettle();
 
-    await tapText(tester, 'Mark as completed');
-    expect(find.text('Mark as pending'), findsOneWidget);
-    expect(repository.records.values.single.isCompleted, isTrue);
-    await tapText(tester, 'Mark as pending');
-    expect(repository.records.values.single.isCompleted, isFalse);
+      expect(find.text('Write proposal'), findsOneWidget);
+      expect(repository.records.values.single.notes, 'Include diagrams.');
+      expect(repository.records, hasLength(1));
 
-    await tester.tap(find.byTooltip('Back'));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
-    expect(find.text('Revise proposal'), findsOneWidget);
-    await tester.tap(find.byType(Checkbox));
-    await tester.pumpAndSettle();
-    expect(repository.records.values.single.isCompleted, isTrue);
-    expect(find.text('Completed'), findsOneWidget);
+      await tapText(tester, 'Write proposal');
+      expect(find.text('Task details'), findsOneWidget);
+      await tester.tap(find.byTooltip('Edit task'));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(TextFormField, 'Write proposal'),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Revise proposal',
+      );
+      await tapText(tester, 'Save changes');
+      expect(find.text('Revise proposal'), findsOneWidget);
+      expect(repository.records.values.single.notes, 'Include diagrams.');
 
-    await tapText(tester, 'Revise proposal');
-    await tester.tap(find.byTooltip('Delete task'));
-    await tester.pumpAndSettle();
-    await tapText(tester, 'Cancel');
-    expect(repository.records, hasLength(1));
-    await tester.tap(find.byTooltip('Delete task'));
-    await tester.pumpAndSettle();
-    await tapText(tester, 'Delete task');
-    expect(find.text('No tasks yet'), findsOneWidget);
-    expect(repository.records, isEmpty);
-  });
+      await tapText(tester, 'Mark as completed');
+      expect(find.text('Mark as pending'), findsOneWidget);
+      expect(repository.records.values.single.isCompleted, isTrue);
+      await tapText(tester, 'Mark as pending');
+      expect(repository.records.values.single.isCompleted, isFalse);
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
+      expect(find.text('Revise proposal'), findsOneWidget);
+      await tester.tap(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+      expect(repository.records.values.single.isCompleted, isTrue);
+
+      await tester.tap(find.text('Completed'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Revise proposal');
+      await tester.tap(find.byTooltip('Delete task'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Cancel');
+      expect(repository.records, hasLength(1));
+      await tester.tap(find.byTooltip('Delete task'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Delete task');
+      expect(find.text('No tasks yet'), findsOneWidget);
+      expect(repository.records, isEmpty);
+    },
+  );
 
   testWidgets(
     'Blank titles are rejected and failed saves retain input for retry',
     (tester) async {
       await launchApp(tester, repository);
-      await tapText(tester, 'New task');
+      await openFullNewTaskForm(tester);
       await tester.enterText(find.byType(TextFormField).first, '   ');
       await tapText(tester, 'Create task');
       await enterField(tester, 'task-title', '   ');
@@ -306,38 +344,44 @@ void main() {
     },
   );
 
-  testWidgets('Creates a task with a deadline and a selected priority', (
-    tester,
-  ) async {
-    await launchApp(tester, repository);
-    await tapText(tester, 'New task');
-    await tester.enterText(
-      find.byType(TextFormField).first,
-      'Prepare presentation',
-    );
-    await tapText(tester, 'Add date');
-    await tapText(tester, 'OK');
-    await tapText(tester, 'Change time');
-    await tapText(tester, 'OK');
-    await tester.tap(find.byType(DropdownButtonFormField<TaskPriority>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('High').last);
-    await tester.pumpAndSettle();
-    await tapText(tester, 'Create task');
-    final task = repository.records.values.single;
-    expect(task.dueAt, isNotNull);
-    expect(task.dueAt!.hour, 23);
-    expect(task.dueAt!.minute, 59);
-    expect(task.priority, TaskPriority.high);
-    expect(find.text('No deadline'), findsNothing);
-  });
+  testWidgets(
+    'Creates a task with a deadline, do date, and selected priority',
+    (tester) async {
+      await launchApp(tester, repository);
+      await openFullNewTaskForm(tester);
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Prepare presentation',
+      );
+      await tapText(tester, 'Add date');
+      await tapText(tester, 'OK');
+      await tapText(tester, 'Change time');
+      await tapText(tester, 'OK');
+      await tapText(tester, 'Set do date');
+      await tapText(tester, 'OK');
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<TaskPriority>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('High').last);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Create task');
+      final task = repository.records.values.single;
+      expect(task.dueAt, isNotNull);
+      expect(task.doAt, isNotNull);
+      expect(task.dueAt!.hour, 23);
+      expect(task.dueAt!.minute, 59);
+      expect(task.priority, TaskPriority.high);
+      expect(find.text('No deadline'), findsNothing);
+    },
+  );
 
   testWidgets(
     'Creates a weekly task and schedules a reminder for the next occurrence',
     (tester) async {
       final scheduler = FakeReminderScheduler();
       await launchApp(tester, repository, reminderScheduler: scheduler);
-      await tapText(tester, 'New task');
+      await openFullNewTaskForm(tester);
       expect(find.byKey(const ValueKey('task-repeat')), findsNothing);
       await enterField(tester, 'task-title', 'Weekly report');
       await tapText(tester, 'Add date');
@@ -377,6 +421,9 @@ void main() {
       ProviderScope(
         overrides: [
           schedulesProvider.overrideWith((ref) => Stream.value(const [])),
+          organizationCatalogProvider.overrideWith(
+            (ref) => Stream.value(const OrganizationCatalog()),
+          ),
           tasksProvider.overrideWith((ref) {
             attempts++;
             return attempts == 1
@@ -395,7 +442,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Could not load tasks.'), findsOneWidget);
+    expect(find.text('Could not load tasks'), findsOneWidget);
     await tapText(tester, 'Try again');
     expect(find.text('No tasks yet'), findsOneWidget);
   });
@@ -410,7 +457,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await launchApp(tester, repository);
-    await tapText(tester, 'New task');
+    await openFullNewTaskForm(tester);
     tester.view.viewInsets = const FakeViewPadding(bottom: 260);
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
@@ -425,7 +472,7 @@ void main() {
     (tester) async {
       final scheduler = FakeReminderScheduler();
       await launchApp(tester, repository, reminderScheduler: scheduler);
-      await tapText(tester, 'New task');
+      await openFullNewTaskForm(tester);
 
       expect(find.text('Set a deadline to enable a reminder.'), findsOneWidget);
       await enterField(tester, 'task-title', 'Submit Essay');

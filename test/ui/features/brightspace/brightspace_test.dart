@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
+import 'package:taskspace/app/router.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
@@ -79,7 +80,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tap(tester, find.byTooltip('Brightspace'));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TaskspaceApp)),
+    );
+    container.read(routerProvider).push('/brightspace');
+    await tester.pumpAndSettle();
   }
 
   Future<void> connect() async {
@@ -533,7 +538,7 @@ void main() {
       expect(find.text('Brightspace · Quiz'), findsOneWidget);
 
       await tap(tester, find.text('Sprint 1 Prototype (Final)'));
-      expect(find.text('Brightspace Assignment'), findsOneWidget);
+      expect(find.text('Brightspace · Assignment'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Submit APK and README.'),
         200,
