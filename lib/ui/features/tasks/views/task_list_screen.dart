@@ -421,7 +421,7 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
                           textInputAction: TextInputAction.search,
                           onChanged: (value) => setState(() => _query = value),
                           decoration: InputDecoration(
-                            hintText: 'Search tasks or subjects…',
+                            hintText: 'Search tasks',
                             prefixIcon: const Icon(Icons.search, size: 20),
                             suffixIcon: _query.isEmpty
                                 ? null
@@ -476,25 +476,26 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
                     ],
                   ),
                 ),
-                SizedBox(
-                  height: 38,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
                     children: [
-                      _QuickFilterPill(
-                        label: 'All',
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: const Text('All'),
                         selected: _quickFilter == TasksQuickFilter.all,
-                        onTap: () {
+                        onSelected: (_) {
                           HapticFeedback.selectionClick();
                           setState(() => _quickFilter = TasksQuickFilter.all);
                         },
                       ),
                       const SizedBox(width: 8),
-                      _QuickFilterPill(
-                        label: 'High Priority',
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: const Text('High Priority'),
                         selected: _quickFilter == TasksQuickFilter.highPriority,
-                        onTap: () {
+                        onSelected: (_) {
                           HapticFeedback.selectionClick();
                           setState(
                             () => _quickFilter = TasksQuickFilter.highPriority,
@@ -502,10 +503,11 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
                         },
                       ),
                       const SizedBox(width: 8),
-                      _QuickFilterPill(
-                        label: 'Due Soon',
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: const Text('Due Soon'),
                         selected: _quickFilter == TasksQuickFilter.dueSoon,
-                        onTap: () {
+                        onSelected: (_) {
                           HapticFeedback.selectionClick();
                           setState(
                             () => _quickFilter = TasksQuickFilter.dueSoon,
@@ -513,10 +515,11 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
                         },
                       ),
                       const SizedBox(width: 8),
-                      _QuickFilterPill(
-                        label: 'Completed',
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: const Text('Completed'),
                         selected: _quickFilter == TasksQuickFilter.completed,
-                        onTap: () {
+                        onSelected: (_) {
                           HapticFeedback.selectionClick();
                           setState(
                             () => _quickFilter = TasksQuickFilter.completed,
@@ -553,7 +556,7 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
                             child: TaskspaceEmptyCard(
                               icon: Icons.check_circle_outline_rounded,
                               title: 'No tasks yet',
-                              subtitle: 'Tap Add task to capture homework, quizzes, or projects.',
+                              subtitle: 'Tap Add task to get started.',
                               action: FilledButton.icon(
                                 onPressed: () => showQuickAddTaskSheet(
                                   context,
@@ -654,62 +657,6 @@ class _TaskSection {
   final IconData? icon;
   final List<PlannerTask> tasks;
   final bool showHeader;
-}
-
-class _QuickFilterPill extends StatelessWidget {
-  const _QuickFilterPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = TaskspaceColors.of(context);
-    return Material(
-      color: selected
-          ? theme.colorScheme.primaryContainer
-          : tokens.subtleSurface,
-      shape: const StadiumBorder(),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const StadiumBorder(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: selected
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.onSurfaceVariant,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                ),
-              ),
-              if (selected) ...[
-                const SizedBox(width: 6),
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _CollapsibleHeader extends StatelessWidget {

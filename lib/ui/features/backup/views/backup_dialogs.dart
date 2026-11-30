@@ -105,8 +105,8 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Save a JSON backup file or copy your planner data. Brightspace credentials are never included.',
-                style: theme.textTheme.bodyMedium?.copyWith(
+                'Brightspace sign-in details are never included.',
+                style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
@@ -168,19 +168,31 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: () => setState(() => _showJson = !_showJson),
-                    icon: Icon(
-                      _showJson
-                          ? Icons.keyboard_arrow_up
-                          : Icons.keyboard_arrow_down,
-                      size: 18,
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => setState(() => _showJson = !_showJson),
+                      icon: Icon(
+                        _showJson
+                            ? Icons.keyboard_arrow_up
+                            : Icons.keyboard_arrow_down,
+                        size: 18,
+                      ),
+                      label: Text(_showJson ? 'Hide JSON' : 'Preview JSON'),
                     ),
-                    label: Text(_showJson ? 'Hide JSON' : 'Preview JSON'),
-                  ),
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _copyJson,
+                      icon: Icon(
+                        _copied ? Icons.check : Icons.copy_rounded,
+                        size: 16,
+                      ),
+                      label: Text(_copied ? 'Copied' : 'Copy JSON'),
+                    ),
+                  ],
                 ),
                 if (_showJson)
                   Container(
@@ -219,11 +231,6 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
           child: const Text('Close'),
-        ),
-        OutlinedButton.icon(
-          onPressed: json == null || _saving ? null : _copyJson,
-          icon: Icon(_copied ? Icons.check : Icons.copy_rounded, size: 16),
-          label: Text(_copied ? 'Copied' : 'Copy JSON'),
         ),
         FilledButton.icon(
           onPressed: snapshot == null || _saving ? null : _saveFile,
@@ -326,6 +333,10 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
               child: const Text('Cancel'),
             ),
             FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
               onPressed: () => Navigator.pop(context, true),
               child: const Text('Replace data'),
             ),
@@ -359,13 +370,6 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'Restore planner records from a saved JSON file or pasted backup.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 14),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _chooseFile,
                 icon: const Icon(Icons.upload_file_outlined, size: 18),
@@ -381,7 +385,7 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Or paste backup JSON',
+                      'Or paste JSON',
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -408,9 +412,6 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
                     });
                   }
                 },
-                decoration: const InputDecoration(
-                  hintText: 'Paste Taskspace backup JSON',
-                ),
               ),
               const SizedBox(height: 16),
               Text(
@@ -422,47 +423,46 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              _RestoreModeTile(
-                title: 'Merge with current data',
-                subtitle: 'Adds new items without removing existing entries.',
-                selected: _mode == BackupRestoreMode.merge,
-                onTap: _busy
-                    ? null
-                    : () => setState(() => _mode = BackupRestoreMode.merge),
-              ),
-              const SizedBox(height: 8),
-              _RestoreModeTile(
-                title: 'Replace current planner data',
-                subtitle: 'Overwrites all current local planner records.',
-                selected: _mode == BackupRestoreMode.replace,
-                onTap: _busy
-                    ? null
-                    : () => setState(() => _mode = BackupRestoreMode.replace),
+              RadioGroup<BackupRestoreMode>(
+                groupValue: _mode,
+                onChanged: (value) {
+                  if (!_busy && value != null) {
+                    setState(() => _mode = value);
+                  }
+                },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _RestoreModeTile(
+                      value: BackupRestoreMode.merge,
+                      title: 'Merge with current data',
+                      subtitle:
+                          'Adds new items without removing existing entries.',
+                      selected: _mode == BackupRestoreMode.merge,
+                      onTap: _busy
+                          ? null
+                          : () =>
+                                setState(() => _mode = BackupRestoreMode.merge),
+                    ),
+                    const SizedBox(height: 8),
+                    _RestoreModeTile(
+                      value: BackupRestoreMode.replace,
+                      title: 'Replace current planner data',
+                      subtitle: 'Overwrites all current local planner records.',
+                      selected: _mode == BackupRestoreMode.replace,
+                      onTap: _busy
+                          ? null
+                          : () => setState(
+                              () => _mode = BackupRestoreMode.replace,
+                            ),
+                    ),
+                  ],
+                ),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 12),
                 Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
               ],
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.lock_outline,
-                    size: 15,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Brightspace credentials are not included in local backups.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
         ),
@@ -489,12 +489,14 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
 
 class _RestoreModeTile extends StatelessWidget {
   const _RestoreModeTile({
+    required this.value,
     required this.title,
     required this.subtitle,
     required this.selected,
     required this.onTap,
   });
 
+  final BackupRestoreMode value;
   final String title;
   final String subtitle;
   final bool selected;
@@ -515,14 +517,12 @@ class _RestoreModeTile extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            selected ? Icons.radio_button_checked : Icons.radio_button_off,
-            size: 20,
-            color: selected
-                ? theme.colorScheme.primary
-                : theme.colorScheme.onSurfaceVariant,
+          Radio<BackupRestoreMode>(
+            value: value,
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

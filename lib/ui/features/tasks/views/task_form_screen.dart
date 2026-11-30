@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../domain/models/planner_task.dart';
 import '../../../../domain/models/reminder.dart';
 import '../../../../domain/models/task_organization.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/surface_widgets.dart';
 import '../../organization/view_models/organization_providers.dart';
 import '../../organization/views/task_organization_fields.dart';
@@ -205,27 +206,53 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                               enabled: !saving,
                               decoration: const InputDecoration(
                                 labelText: 'Title',
-                                hintText: 'What do you need to do?',
                               ),
                               textCapitalization: TextCapitalization.sentences,
                               textInputAction: TextInputAction.next,
                               validator: TaskDraft.validateTitle,
                             ),
                             const SizedBox(height: 16),
-                            DropdownButtonFormField<TaskPriority>(
-                              initialValue: _priority,
-                              isExpanded: true,
+                            TaskspaceDropdownField<TaskPriority>(
+                              value: _priority,
                               decoration: const InputDecoration(
                                 labelText: 'Priority',
                               ),
-                              items: TaskPriority.values
-                                  .map(
-                                    (priority) => DropdownMenuItem(
-                                      value: priority,
-                                      child: Text(priority.label),
+                              items: [
+                                for (final priority in TaskPriority.values)
+                                  DropdownMenuItem(
+                                    value: priority,
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: switch (priority) {
+                                              TaskPriority.high =>
+                                                TaskspaceColors.of(context)
+                                                    .highPriorityFg,
+                                              TaskPriority.medium =>
+                                                TaskspaceColors.of(context)
+                                                    .mediumPriorityFg,
+                                              TaskPriority.low =>
+                                                TaskspaceColors.of(context)
+                                                    .lowPriorityFg,
+                                            },
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            priority.label,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  )
-                                  .toList(),
+                                  ),
+                              ],
                               onChanged: saving
                                   ? null
                                   : (value) =>
@@ -290,7 +317,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                             const Divider(),
                             const SizedBox(height: 14),
                             Text(
-                              'Do date (optional)',
+                              'Do date',
                               style: theme.textTheme.labelMedium?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
@@ -298,7 +325,7 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                             const SizedBox(height: 4),
                             Text(
                               _doAt == null
-                                  ? 'No planned do date'
+                                  ? 'Not set'
                                   : formatDoDate(context, _doAt!),
                             ),
                             const SizedBox(height: 8),
@@ -328,18 +355,21 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                               ],
                             ),
                             const SizedBox(height: 16),
-                            DropdownButtonFormField<int?>(
-                              key: ValueKey((
+                            TaskspaceDropdownField<int?>(
+                              fieldKey: ValueKey((
                                 'task-reminder',
                                 _dueAt != null,
                                 _reminderMinutesBefore,
                               )),
-                              initialValue: _dueAt == null
+                              value: _dueAt == null
                                   ? null
                                   : _reminderMinutesBefore,
-                              isExpanded: true,
                               decoration: InputDecoration(
                                 labelText: 'Reminder',
+                                prefixIcon: const Icon(
+                                  Icons.notifications_none_outlined,
+                                  size: 19,
+                                ),
                                 helperText: _dueAt == null
                                     ? 'Set a deadline to enable a reminder.'
                                     : null,
@@ -375,12 +405,12 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                             ),
                             if (_canRepeat && _dueAt != null) ...[
                               const SizedBox(height: 16),
-                              DropdownButtonFormField<TaskRepeat>(
-                                key: const ValueKey('task-repeat'),
-                                initialValue: _repeat,
-                                isExpanded: true,
+                              TaskspaceDropdownField<TaskRepeat>(
+                                fieldKey: const ValueKey('task-repeat'),
+                                value: _repeat,
                                 decoration: const InputDecoration(
                                   labelText: 'Repeat',
+                                  prefixIcon: Icon(Icons.repeat, size: 19),
                                   helperText: 'The next task appears when you complete this one.',
                                   helperMaxLines: 3,
                                 ),

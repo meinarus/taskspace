@@ -40,82 +40,91 @@ class SettingsScreen extends ConsumerWidget {
   ) {
     return showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const BottomSheetHeader(title: 'Recurring tasks'),
-            if (repeating.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-                child: Text(
-                  'No repeating tasks yet. Set a repeat rule on any task with a deadline.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const BottomSheetHeader(title: 'Recurring tasks'),
+              if (repeating.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                  child: Text(
+                    'No repeating tasks yet. Set a repeat rule on any task with a deadline.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                    itemCount: repeating.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final task = repeating[index];
+                      return TaskspaceCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        radius: 14,
+                        onTap: () {
+                          Navigator.pop(context);
+                          context.push('/tasks/${task.id}');
+                        },
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.repeat,
+                              size: 18,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    task.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${task.repeat!.label} · ${formatDeadline(context, task.dueAt)}',
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right, size: 18),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ),
-              )
-            else
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                  itemCount: repeating.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final task = repeating[index];
-                    return TaskspaceCard(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      radius: 14,
-                      onTap: () {
-                        Navigator.pop(context);
-                        context.push('/tasks/${task.id}');
-                      },
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.repeat,
-                            size: 18,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  task.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${task.repeat!.label} · ${formatDeadline(context, task.dueAt)}',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurfaceVariant,
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right, size: 18),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -182,20 +191,9 @@ class SettingsScreen extends ConsumerWidget {
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Brightspace',
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                                Text(
-                                  'Coursework sync',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+                            child: Text(
+                              'Brightspace',
+                              style: theme.textTheme.titleMedium,
                             ),
                           ),
                           if (brightspaceAccount != null)
@@ -268,36 +266,35 @@ class SettingsScreen extends ConsumerWidget {
                           label: const Text('Connect Brightspace'),
                         )
                       else
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton.icon(
-                                onPressed: brightspaceBusy
-                                    ? null
-                                    : () => ref
-                                          .read(
-                                            brightspaceActionsProvider.notifier,
-                                          )
-                                          .syncCoursework(),
-                                icon: brightspaceBusy
-                                    ? const SizedBox.square(
-                                        dimension: 15,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.sync_rounded, size: 18),
-                                label: Text(
-                                  brightspaceBusy ? 'Syncing…' : 'Sync now',
-                                ),
-                              ),
+                        ResponsiveActionRow(
+                          first: FilledButton.icon(
+                            onPressed: brightspaceBusy
+                                ? null
+                                : () => ref
+                                      .read(brightspaceActionsProvider.notifier)
+                                      .syncCoursework(),
+                            icon: brightspaceBusy
+                                ? const SizedBox.square(
+                                    dimension: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.sync_rounded, size: 18),
+                            label: Text(
+                              brightspaceBusy ? 'Syncing…' : 'Sync now',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            const SizedBox(width: 10),
-                            OutlinedButton(
-                              onPressed: () => context.push('/brightspace'),
-                              child: const Text('Manage'),
+                          ),
+                          second: OutlinedButton(
+                            onPressed: () => context.push('/brightspace'),
+                            child: const Text(
+                              'Manage',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          ],
+                          ),
                         ),
                     ],
                   ),
@@ -310,13 +307,6 @@ class SettingsScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Appearance', style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Choose your display theme',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
                       const SizedBox(height: 12),
                       TaskspaceSegmentedControl<AppThemePreference>(
                         options: const [
@@ -414,14 +404,12 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                       SwitchListTile(
                         title: const Text('Task reminders'),
-                        subtitle: const Text('Alerts before task deadlines'),
                         value: prefs.taskRemindersEnabled,
                         onChanged: settingsActions.setTaskRemindersEnabled,
                       ),
                       const Divider(indent: 16, endIndent: 16),
                       SwitchListTile(
                         title: const Text('Class reminders'),
-                        subtitle: const Text('Alerts before scheduled classes'),
                         value: prefs.classRemindersEnabled,
                         onChanged: settingsActions.setClassRemindersEnabled,
                       ),
@@ -429,7 +417,7 @@ class SettingsScreen extends ConsumerWidget {
                       SwitchListTile(
                         title: const Text('Reconnect alerts'),
                         subtitle: const Text(
-                          'Notify when a Brightspace session expires',
+                          'When Brightspace session expires',
                         ),
                         value: prefs.reconnectNotificationsEnabled,
                         onChanged:
@@ -449,69 +437,40 @@ class SettingsScreen extends ConsumerWidget {
                         'Backup & restore',
                         style: theme.textTheme.titleMedium,
                       ),
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: tokens.subtleSurface,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.shield_outlined,
-                              size: 18,
-                              color: theme.colorScheme.primary,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Brightspace sign-in details are never included in backups.',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                       const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () async {
-                                final feedback = await showExportBackupDialog(
-                                  context,
-                                );
-                                if (context.mounted) {
-                                  _showFeedback(context, feedback);
-                                }
-                              },
-                              icon: const Icon(
-                                Icons.download_rounded,
-                                size: 18,
-                              ),
-                              label: const Text('Export'),
-                            ),
+                      ResponsiveActionRow(
+                        first: OutlinedButton.icon(
+                          onPressed: () async {
+                            final feedback = await showExportBackupDialog(
+                              context,
+                            );
+                            if (context.mounted) {
+                              _showFeedback(context, feedback);
+                            }
+                          },
+                          icon: const Icon(Icons.download_rounded, size: 18),
+                          label: const Text(
+                            'Export',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () async {
-                                final feedback = await showImportBackupDialog(
-                                  context,
-                                );
-                                if (context.mounted) {
-                                  _showFeedback(context, feedback);
-                                }
-                              },
-                              icon: const Icon(Icons.upload_rounded, size: 18),
-                              label: const Text('Import'),
-                            ),
+                        ),
+                        second: OutlinedButton.icon(
+                          onPressed: () async {
+                            final feedback = await showImportBackupDialog(
+                              context,
+                            );
+                            if (context.mounted) {
+                              _showFeedback(context, feedback);
+                            }
+                          },
+                          icon: const Icon(Icons.upload_rounded, size: 18),
+                          label: const Text(
+                            'Import',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        ],
+                        ),
                       ),
                     ],
                   ),
@@ -626,7 +585,7 @@ class _BrightspaceUrlDialogState extends State<_BrightspaceUrlDialog> {
               autocorrect: false,
               enableSuggestions: false,
               decoration: const InputDecoration(
-                labelText: 'Root URL',
+                labelText: 'School URL',
                 hintText: 'https://school.brightspace.com',
                 prefixIcon: Icon(Icons.link_rounded, size: 19),
               ),

@@ -321,7 +321,7 @@ void main() {
         expect(find.text('December Essay'), findsOneWidget);
 
         // Jump back to Today.
-        await tester.tap(find.widgetWithText(TextButton, 'Today'));
+        await tester.tap(find.widgetWithText(TextButton, 'Today').last);
         await tester.pumpAndSettle();
         expect(find.text('Submit Problem Set 4'), findsOneWidget);
 
@@ -371,6 +371,12 @@ void main() {
 
       await launchPlanner(tester, now: now, largeText: true);
       expect(tester.takeException(), isNull);
+
+      await tester.tap(find.textContaining('Nov 23').first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Week'));
       await tester.pumpAndSettle();

@@ -205,100 +205,125 @@ class TaskspaceSegmentedControl<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = TaskspaceColors.of(context);
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: tokens.subtleSurface,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          for (final option in options)
-            Expanded(
-              child: _SegmentButton<T>(
-                option: option,
-                isSelected: option.value == selected,
-                theme: theme,
-                tokens: tokens,
-                onTap: () {
-                  if (option.value != selected) {
-                    HapticFeedback.selectionClick();
-                    onChanged(option.value);
-                  }
-                },
+    return SizedBox(
+      width: double.infinity,
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.3,
+        child: SegmentedButton<T>(
+          showSelectedIcon: false,
+          segments: [
+            for (final option in options)
+              ButtonSegment<T>(
+                value: option.value,
+                icon: option.icon != null ? Icon(option.icon, size: 17) : null,
+                label: Text(
+                  option.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-        ],
+          ],
+          selected: {selected},
+          onSelectionChanged: (values) {
+            if (values.isEmpty) return;
+            final next = values.first;
+            if (next != selected) {
+              HapticFeedback.selectionClick();
+              onChanged(next);
+            }
+          },
+        ),
       ),
     );
   }
 }
 
-class _SegmentButton<T> extends StatelessWidget {
-  const _SegmentButton({
-    required this.option,
-    required this.isSelected,
-    required this.theme,
-    required this.tokens,
-    required this.onTap,
+class TaskspaceDropdownField<T> extends StatelessWidget {
+  const TaskspaceDropdownField({
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.decoration = const InputDecoration(),
+    this.hint,
+    this.fieldKey,
+    super.key,
   });
 
-  final SegmentOption<T> option;
-  final bool isSelected;
-  final ThemeData theme;
-  final TaskspaceColors tokens;
-  final VoidCallback onTap;
+  final T? value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?>? onChanged;
+  final InputDecoration decoration;
+  final Widget? hint;
+  final Key? fieldKey;
 
   @override
   Widget build(BuildContext context) {
-    final fg = isSelected
-        ? theme.colorScheme.primary
-        : theme.colorScheme.onSurfaceVariant;
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      label: option.label,
-      child: Material(
-        color: isSelected ? tokens.card : Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: isSelected
-              ? BorderSide(color: tokens.cardBorder)
-              : BorderSide.none,
-        ),
-        elevation: 0,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (option.icon != null) ...[
-                  Icon(option.icon, size: 16, color: fg),
-                  const SizedBox(width: 6),
-                ],
-                Flexible(
-                  child: Text(
-                    option.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: fg,
-                      fontWeight: isSelected
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
+    return DropdownButtonFormField<T>(
+      key: fieldKey,
+      initialValue: value,
+      isExpanded: true,
+      borderRadius: BorderRadius.circular(16),
+      dropdownColor: tokens.card,
+      elevation: 3,
+      menuMaxHeight: 320,
+      icon: Icon(
+        Icons.keyboard_arrow_down_rounded,
+        color: onChanged == null
+            ? theme.colorScheme.onSurface.withValues(alpha: 0.38)
+            : theme.colorScheme.onSurfaceVariant,
       ),
+      hint: hint,
+      decoration: decoration,
+      items: items,
+      onChanged: onChanged,
+    );
+  }
+}
+
+class ResponsiveActionRow extends StatelessWidget {
+  const ResponsiveActionRow({
+    required this.first,
+    required this.second,
+    this.spacing = 10,
+    this.stackBelowWidth = 280,
+    this.stackAboveTextScale = 1.45,
+    super.key,
+  });
+
+  final Widget first;
+  final Widget second;
+  final double spacing;
+  final double stackBelowWidth;
+  final double stackAboveTextScale;
+
+  @override
+  Widget build(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final shouldStack =
+            constraints.maxWidth < stackBelowWidth ||
+            textScale > stackAboveTextScale;
+        if (shouldStack) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              first,
+              SizedBox(height: spacing),
+              second,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: first),
+            SizedBox(width: spacing),
+            Expanded(child: second),
+          ],
+        );
+      },
     );
   }
 }
@@ -371,14 +396,14 @@ class TaskspaceEmptyCard extends StatelessWidget {
   const TaskspaceEmptyCard({
     required this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     this.action,
     super.key,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final Widget? action;
 
   @override
@@ -409,14 +434,16 @@ class TaskspaceEmptyCard extends StatelessWidget {
             textAlign: TextAlign.center,
             style: theme.textTheme.titleMedium,
           ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          if (subtitle != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              subtitle!,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
+          ],
           if (action != null) ...[const SizedBox(height: 16), action!],
         ],
       ),
