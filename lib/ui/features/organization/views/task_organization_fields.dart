@@ -101,10 +101,10 @@ class TaskOrganizationFields extends ConsumerWidget {
               onFolderChanged,
             ),
             const SizedBox(height: 16),
-            Text('Labels', style: Theme.of(context).textTheme.titleSmall),
+            Text('Tags', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
             if (catalog.ofKind(OrganizationKind.label).isEmpty)
-              const Text('No labels yet.'),
+              const Text('No tags yet.'),
             Wrap(
               spacing: 8,
               runSpacing: 4,

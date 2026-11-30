@@ -4,6 +4,7 @@ import '../../../../app/providers.dart';
 import '../../../../data/repositories/task_repository.dart';
 import '../../../../domain/models/planner_task.dart';
 import '../../../../domain/models/task_organization.dart';
+import '../../settings/view_models/settings_providers.dart';
 
 final tasksProvider = StreamProvider.autoDispose<List<PlannerTask>>((ref) {
   return ref.watch(taskRepositoryProvider).watchTasks();
@@ -54,7 +55,7 @@ class TaskActions extends Notifier<AsyncValue<void>> {
       final id = await repository.createTask(draft);
       final created = await repository.getTask(id);
       if (created != null) {
-        await ref.read(reminderSchedulerProvider).syncTaskReminder(created);
+        await _syncReminderIfEnabled(created);
       }
       if (ref.mounted) state = const AsyncData(null);
       return id;
@@ -69,7 +70,7 @@ class TaskActions extends Notifier<AsyncValue<void>> {
         await repository.updateTask(id, draft);
         final updated = await repository.getTask(id);
         if (updated != null) {
-          await ref.read(reminderSchedulerProvider).syncTaskReminder(updated);
+          await _syncReminderIfEnabled(updated);
         }
       });
 
@@ -80,17 +81,25 @@ class TaskActions extends Notifier<AsyncValue<void>> {
 
   Future<bool> setCompleted(int id, bool completed) =>
       _changeTask(id, (repository) async {
-        final scheduler = ref.read(reminderSchedulerProvider);
         final nextId = await repository.setCompleted(id, completed);
         final updated = await repository.getTask(id);
         if (updated != null) {
-          await scheduler.syncTaskReminder(updated);
+          await _syncReminderIfEnabled(updated);
         }
         if (nextId != null) {
           final next = await repository.getTask(nextId);
-          if (next != null) await scheduler.syncTaskReminder(next);
+          if (next != null) await _syncReminderIfEnabled(next);
         }
       });
+
+  Future<void> _syncReminderIfEnabled(PlannerTask task) async {
+    final scheduler = ref.read(reminderSchedulerProvider);
+    if (ref.read(appPreferencesProvider).taskRemindersEnabled) {
+      await scheduler.syncTaskReminder(task);
+    } else {
+      await scheduler.cancelTaskReminder(task.id);
+    }
+  }
 
   Future<bool> _changeTask(
     int id,

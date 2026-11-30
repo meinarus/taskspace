@@ -1,11 +1,14 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/planner_task.dart';
 import '../../../../domain/models/reminder.dart';
-import '../view_models/task_providers.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/surface_widgets.dart';
 import '../../organization/views/task_organization_summary.dart';
+import '../view_models/task_providers.dart';
 import 'task_format.dart';
 
 class TaskDetailScreen extends ConsumerWidget {
@@ -58,9 +61,11 @@ class TaskDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
     final taskState = ref.watch(taskProvider(taskId));
     final currentTask = taskState.asData?.value;
     final busy = ref.watch(taskActionsProvider).isLoading;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Task details'),
@@ -92,72 +97,134 @@ class TaskDetailScreen extends ConsumerWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 640),
                 child: ListView(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                   children: [
-                    SelectableText(
-                      task.title,
-                      style: theme.textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 24),
-                    Text('Deadline', style: theme.textTheme.labelLarge),
-                    const SizedBox(height: 4),
-                    Text(formatDeadline(context, task.dueAt)),
-                    if (task.repeat case final repeat?) ...[
-                      const SizedBox(height: 20),
-                      Text('Repeat', style: theme.textTheme.labelLarge),
-                      const SizedBox(height: 4),
-                      Text(repeat.label),
-                    ],
-                    if (task.reminderMinutesBefore != null) ...[
-                      const SizedBox(height: 20),
-                      Text('Reminder', style: theme.textTheme.labelLarge),
-                      const SizedBox(height: 4),
-                      Text(formatReminderOffset(task.reminderMinutesBefore)),
-                    ],
-                    const SizedBox(height: 20),
-                    Text('Priority', style: theme.textTheme.labelLarge),
-                    const SizedBox(height: 4),
-                    Text(task.priority.label),
-                    if (task.isBrightspaceImported) ...[
-                      const SizedBox(height: 20),
-                      Text('Source', style: theme.textTheme.labelLarge),
-                      const SizedBox(height: 4),
-                      Text('Brightspace ${task.brightspaceItemKind!.label}'),
-                    ],
-                    const SizedBox(height: 24),
-                    TaskOrganizationSummary(task: task),
-                    const SizedBox(height: 24),
-                    FilledButton.tonalIcon(
-                      onPressed: busy
-                          ? null
-                          : () async {
-                              final saved = await ref
-                                  .read(taskActionsProvider.notifier)
-                                  .setCompleted(task.id, !task.isCompleted);
-                              if (!saved && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Could not update the task. Try again.',
-                                    ),
-                                  ),
-                                );
-                              }
-                            },
-                      icon: Icon(task.isCompleted ? Icons.undo : Icons.check),
-                      label: Text(
-                        task.isCompleted
-                            ? 'Mark as pending'
-                            : 'Mark as completed',
+                    TaskspaceCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: SelectableText(
+                                  task.title,
+                                  style: theme.textTheme.headlineSmall,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              PriorityPill(
+                                priority: task.priority,
+                                compact: false,
+                              ),
+                            ],
+                          ),
+                          if (task.isBrightspaceImported) ...[
+                            const SizedBox(height: 10),
+                            StatusPill(
+                              label:
+                                  'Brightspace · ${task.brightspaceItemKind!.label}',
+                              icon: Icons.school_outlined,
+                              backgroundColor: tokens.subtleSurface,
+                              foregroundColor:
+                                  theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          FilledButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    final saved = await ref
+                                        .read(taskActionsProvider.notifier)
+                                        .setCompleted(
+                                          task.id,
+                                          !task.isCompleted,
+                                        );
+                                    if (!context.mounted) return;
+                                    if (!saved) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Could not update the task. Try again.',
+                                              ),
+                                            ),
+                                          );
+                                    } else {
+                                      HapticFeedback.lightImpact();
+                                    }
+                                  },
+                            icon: Icon(
+                              task.isCompleted ? Icons.undo : Icons.check,
+                            ),
+                            label: Text(
+                              task.isCompleted
+                                  ? 'Mark as pending'
+                                  : 'Mark as completed',
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    const Divider(),
-                    const SizedBox(height: 16),
-                    Text('Notes', style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    SelectableText(
-                      task.notes.isEmpty ? 'No notes' : task.notes,
+                    const SizedBox(height: 14),
+                    TaskspaceCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _DetailRow(
+                            icon: Icons.calendar_today_outlined,
+                            label: 'Deadline',
+                            value: formatDeadline(context, task.dueAt),
+                          ),
+                          if (task.doAt != null) ...[
+                            const SizedBox(height: 14),
+                            _DetailRow(
+                              icon: Icons.event_available_outlined,
+                              label: 'Do date',
+                              value: formatDoDate(context, task.doAt!),
+                            ),
+                          ],
+                          if (task.repeat case final repeat?) ...[
+                            const SizedBox(height: 14),
+                            _DetailRow(
+                              icon: Icons.repeat,
+                              label: 'Repeat',
+                              value: repeat.label,
+                            ),
+                          ],
+                          if (task.reminderMinutesBefore != null) ...[
+                            const SizedBox(height: 14),
+                            _DetailRow(
+                              icon: Icons.notifications_none_outlined,
+                              label: 'Reminder',
+                              value: formatReminderOffset(
+                                task.reminderMinutesBefore,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          TaskOrganizationSummary(task: task),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TaskspaceCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Notes', style: theme.textTheme.titleMedium),
+                          const SizedBox(height: 8),
+                          SelectableText(
+                            task.notes.isEmpty ? 'No notes' : task.notes,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: task.notes.isEmpty
+                                  ? theme.colorScheme.onSurfaceVariant
+                                  : theme.colorScheme.onSurface,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -166,19 +233,60 @@ class TaskDetailScreen extends ConsumerWidget {
           },
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (error, stackTrace) => Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Could not load the task.'),
-                TextButton(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: TaskspaceEmptyCard(
+                icon: Icons.error_outline,
+                title: 'Could not load the task',
+                subtitle: 'Check your local planner data and try again.',
+                action: OutlinedButton(
                   onPressed: () => ref.invalidate(taskProvider(taskId)),
                   child: const Text('Try again'),
                 ),
-              ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(value, style: theme.textTheme.bodyMedium),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
