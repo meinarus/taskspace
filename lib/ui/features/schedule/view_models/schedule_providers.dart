@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../data/repositories/schedule_repository.dart';
 import '../../../../domain/models/class_schedule.dart';
+import '../../settings/view_models/settings_providers.dart';
 
 final schedulesProvider = StreamProvider.autoDispose<List<ClassScheduleEntry>>((
   ref,
@@ -31,10 +32,15 @@ class ScheduleActions extends Notifier<AsyncValue<void>> {
       final repository = ref.read(scheduleRepositoryProvider);
       final scheduler = ref.read(reminderSchedulerProvider);
       final ids = await repository.createSchedules(drafts);
+      final enabled = ref.read(appPreferencesProvider).classRemindersEnabled;
       for (final id in ids) {
         final created = await repository.getSchedule(id);
         if (created != null) {
-          await scheduler.syncScheduleReminder(created);
+          if (enabled) {
+            await scheduler.syncScheduleReminder(created);
+          } else {
+            await scheduler.cancelScheduleReminder(created.id);
+          }
         }
       }
       if (ref.mounted) state = const AsyncData(null);
@@ -50,9 +56,12 @@ class ScheduleActions extends Notifier<AsyncValue<void>> {
         await repo.updateSchedule(id, draft);
         final updated = await repo.getSchedule(id);
         if (updated != null) {
-          await ref
-              .read(reminderSchedulerProvider)
-              .syncScheduleReminder(updated);
+          final scheduler = ref.read(reminderSchedulerProvider);
+          if (ref.read(appPreferencesProvider).classRemindersEnabled) {
+            await scheduler.syncScheduleReminder(updated);
+          } else {
+            await scheduler.cancelScheduleReminder(updated.id);
+          }
         }
       });
 
