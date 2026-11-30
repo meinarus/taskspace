@@ -190,6 +190,25 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Brightspace URL dialog closes cleanly without controller errors',
+    (tester) async {
+      await launchSettings(tester);
+      await tester.tap(find.text('Connect Brightspace'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('settings-brightspace-url')),
+        'https://school.brightspace.com',
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Brightspace address'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Settings screen fits a narrow screen with large text', (
     tester,
   ) async {

@@ -20,69 +20,10 @@ class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   Future<void> _openBrightspaceUrlDialog(BuildContext context) async {
-    final controller = TextEditingController();
-    final formKey = GlobalKey<FormState>();
     final origin = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Brightspace address'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Enter your school’s Brightspace URL to sign in and sync coursework.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                key: const Key('settings-brightspace-url'),
-                controller: controller,
-                autofocus: true,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(
-                  labelText: 'Root URL',
-                  hintText: 'https://school.brightspace.com',
-                  prefixIcon: Icon(Icons.link_rounded, size: 19),
-                ),
-                validator: (value) {
-                  try {
-                    brightspaceOrigin(value ?? '');
-                    return null;
-                  } on FormatException catch (error) {
-                    return error.message;
-                  }
-                },
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(
-                  context,
-                  brightspaceOrigin(controller.text).origin,
-                );
-              }
-            },
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
+      builder: (context) => const _BrightspaceUrlDialog(),
     );
-    controller.dispose();
     if (origin == null || !context.mounted) return;
     final connected = await context.push<bool>(
       '/brightspace/login',
@@ -639,6 +580,85 @@ class _SettingsLinkRow extends StatelessWidget {
         ],
       ),
       onTap: onTap,
+    );
+  }
+}
+
+class _BrightspaceUrlDialog extends StatefulWidget {
+  const _BrightspaceUrlDialog();
+
+  @override
+  State<_BrightspaceUrlDialog> createState() => _BrightspaceUrlDialogState();
+}
+
+class _BrightspaceUrlDialogState extends State<_BrightspaceUrlDialog> {
+  final _controller = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Brightspace address'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Enter your school’s Brightspace URL to sign in and sync coursework.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('settings-brightspace-url'),
+              controller: _controller,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: 'Root URL',
+                hintText: 'https://school.brightspace.com',
+                prefixIcon: Icon(Icons.link_rounded, size: 19),
+              ),
+              validator: (value) {
+                try {
+                  brightspaceOrigin(value ?? '');
+                  return null;
+                } on FormatException catch (error) {
+                  return error.message;
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              Navigator.pop(
+                context,
+                brightspaceOrigin(_controller.text).origin,
+              );
+            }
+          },
+          child: const Text('Continue'),
+        ),
+      ],
     );
   }
 }
