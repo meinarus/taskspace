@@ -275,6 +275,7 @@ abstract final class AppTheme {
 
     return base.copyWith(
       scaffoldBackgroundColor: tokens.canvas,
+      canvasColor: tokens.card,
       textTheme: textTheme,
       extensions: [tokens],
       appBarTheme: AppBarTheme(
@@ -306,6 +307,23 @@ abstract final class AppTheme {
         thickness: 1,
         space: 1,
       ),
+      listTileTheme: ListTileThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        iconColor: colorScheme.onSurfaceVariant,
+        selectedColor: colorScheme.primary,
+        selectedTileColor: colorScheme.primaryContainer.withValues(alpha: 0.45),
+      ),
+      tabBarTheme: TabBarThemeData(
+        indicatorColor: colorScheme.primary,
+        labelColor: colorScheme.primary,
+        unselectedLabelColor: colorScheme.onSurfaceVariant,
+        dividerColor: tokens.cardBorder,
+        indicatorSize: TabBarIndicatorSize.label,
+        labelStyle: textTheme.labelLarge,
+        unselectedLabelStyle: textTheme.labelLarge?.copyWith(
+          fontWeight: FontWeight.w500,
+        ),
+      ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: tokens.card,
         surfaceTintColor: Colors.transparent,
@@ -331,6 +349,49 @@ abstract final class AppTheme {
                 : colorScheme.onSurfaceVariant,
           );
         }),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.primaryContainer;
+            }
+            return tokens.card;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return colorScheme.onSurface.withValues(alpha: 0.38);
+            }
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.onPrimaryContainer;
+            }
+            return colorScheme.onSurfaceVariant;
+          }),
+          iconColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return colorScheme.onSurface.withValues(alpha: 0.38);
+            }
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.primary;
+            }
+            return colorScheme.onSurfaceVariant;
+          }),
+          side: WidgetStatePropertyAll(BorderSide(color: tokens.cardBorder)),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          textStyle: WidgetStateProperty.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+            return textTheme.labelMedium?.copyWith(
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            );
+          }),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          ),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.standard,
+        ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: colorScheme.primary,
@@ -369,6 +430,18 @@ abstract final class AppTheme {
           horizontal: 16,
           vertical: 14,
         ),
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+          if (states.contains(WidgetState.error)) {
+            return TextStyle(color: colorScheme.error);
+          }
+          if (states.contains(WidgetState.focused)) {
+            return TextStyle(
+              color: colorScheme.primary,
+              fontWeight: FontWeight.w600,
+            );
+          }
+          return TextStyle(color: colorScheme.onSurfaceVariant);
+        }),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: tokens.cardBorder),
@@ -376,6 +449,12 @@ abstract final class AppTheme {
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: tokens.cardBorder),
+        ),
+        disabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(
+            color: tokens.cardBorder.withValues(alpha: 0.6),
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -385,20 +464,114 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: colorScheme.error),
         ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: colorScheme.error, width: 1.5),
+        ),
+      ),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(tokens.card),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(3),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(vertical: 6),
+          ),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: tokens.cardBorder),
+            ),
+          ),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: tokens.card,
+        surfaceTintColor: Colors.transparent,
+        elevation: 3,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: tokens.cardBorder),
+        ),
+      ),
+      dropdownMenuTheme: DropdownMenuThemeData(
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: tokens.subtleSurface,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 14,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: tokens.cardBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: tokens.cardBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+          ),
+        ),
+        menuStyle: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(tokens.card),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(3),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: tokens.cardBorder),
+            ),
+          ),
+        ),
       ),
       chipTheme: base.chipTheme.copyWith(
-        shape: const StadiumBorder(),
-        side: BorderSide(color: tokens.cardBorder),
-        backgroundColor: tokens.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        pressElevation: 0,
+        color: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return tokens.subtleSurface.withValues(alpha: 0.6);
+          }
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.primaryContainer;
+          }
+          return tokens.card;
+        }),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return BorderSide(
+              color: colorScheme.primary.withValues(alpha: 0.35),
+            );
+          }
+          return BorderSide(color: tokens.cardBorder);
+        }),
         selectedColor: colorScheme.primaryContainer,
+        backgroundColor: tokens.card,
         checkmarkColor: colorScheme.primary,
-        labelStyle: textTheme.labelMedium?.copyWith(
-          color: colorScheme.onSurface,
-        ),
+        deleteIconColor: colorScheme.onSurfaceVariant,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        labelStyle: WidgetStateTextStyle.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return (textTheme.labelMedium ?? const TextStyle()).copyWith(
+            color: selected
+                ? colorScheme.onPrimaryContainer
+                : colorScheme.onSurface,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          );
+        }),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: tokens.card,
+        modalBackgroundColor: tokens.card,
         surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        dragHandleColor: tokens.cardBorder,
+        dragHandleSize: const Size(36, 4),
+        constraints: const BoxConstraints(maxWidth: 640),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
@@ -407,6 +580,24 @@ abstract final class AppTheme {
         backgroundColor: tokens.card,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: tokens.card,
+        surfaceTintColor: Colors.transparent,
+        headerBackgroundColor: colorScheme.primary,
+        headerForegroundColor: colorScheme.onPrimary,
+        dividerColor: tokens.cardBorder,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      ),
+      timePickerTheme: TimePickerThemeData(
+        backgroundColor: tokens.card,
+        dialBackgroundColor: tokens.subtleSurface,
+        hourMinuteColor: tokens.subtleSurface,
+        hourMinuteShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        dayPeriodBorderSide: BorderSide(color: tokens.cardBorder),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,

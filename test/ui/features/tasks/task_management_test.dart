@@ -499,4 +499,88 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Quick Add and nested pickers fit short landscape screens with many items',
+    (tester) async {
+      tester.view.physicalSize = const Size(640, 360);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final catalog = OrganizationCatalog([
+        for (var i = 1; i <= 12; i++) ...[
+          OrganizationItem(
+            id: i,
+            name: 'Subject $i',
+            kind: OrganizationKind.subject,
+          ),
+          OrganizationItem(
+            id: 100 + i,
+            name: 'Tag $i',
+            kind: OrganizationKind.label,
+          ),
+        ],
+      ]);
+
+      await launchApp(tester, repository, catalog: catalog);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Home'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Task'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Open Subject picker with 12 subjects in landscape.
+      final subjectChip = find.widgetWithText(InputChip, 'Subject');
+      await Scrollable.ensureVisible(tester.element(subjectChip));
+      await tester.pumpAndSettle();
+      await tester.tap(subjectChip);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Subject 1'));
+      await tester.pumpAndSettle();
+
+      // Open Tags picker with 12 tags in landscape.
+      final tagsChip = find.widgetWithText(InputChip, 'Tags');
+      await Scrollable.ensureVisible(tester.element(tagsChip));
+      await tester.pumpAndSettle();
+      await tester.tap(tagsChip);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.widgetWithText(FilterChip, 'Tag 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+
+      // Expand Details and tap into notes without collapsing the section.
+      await tester.tap(find.text('Details'));
+      await tester.pumpAndSettle();
+      final notesField = find.byKey(const ValueKey('quick-task-notes'));
+      await Scrollable.ensureVisible(tester.element(notesField));
+      await tester.tap(notesField);
+      await tester.pumpAndSettle();
+      expect(notesField, findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-task-title')),
+        'Landscape task',
+      );
+      await tester.enterText(notesField, 'Stays expanded');
+      final submitButton = find.byKey(const ValueKey('quick-task-submit'));
+      await Scrollable.ensureVisible(tester.element(submitButton));
+      await tester.tap(submitButton);
+      await tester.pumpAndSettle();
+
+      expect(repository.records, hasLength(1));
+      expect(repository.records.values.single.title, 'Landscape task');
+      expect(repository.records.values.single.notes, 'Stays expanded');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

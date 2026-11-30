@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/brightspace_account.dart';
 import '../../../../domain/models/brightspace_coursework.dart';
+import '../../../core/widgets/surface_widgets.dart';
 import '../../tasks/views/task_format.dart';
 import '../view_models/brightspace_providers.dart';
 
@@ -97,54 +98,59 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
     );
   }
 
-  Widget _connectForm(bool busy) => Form(
-    key: _form,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Connect your courses',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Enter your school’s Brightspace address, then sign in on its login page.',
-        ),
-        const SizedBox(height: 24),
-        TextFormField(
-          key: const Key('brightspace-address'),
-          controller: _address,
-          enabled: !busy,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: const InputDecoration(
-            labelText: 'Brightspace address',
-            hintText: 'https://school.brightspace.com',
-            border: OutlineInputBorder(),
+  Widget _connectForm(bool busy) => TaskspaceCard(
+    child: Form(
+      key: _form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Connect your courses',
+            style: Theme.of(context).textTheme.headlineSmall,
           ),
-          validator: (value) {
-            try {
-              brightspaceOrigin(value ?? '');
-              return null;
-            } on FormatException catch (error) {
-              return error.message;
-            }
-          },
-        ),
-        const SizedBox(height: 20),
-        FilledButton.icon(
-          onPressed: busy
-              ? null
-              : () {
-                  if (_form.currentState!.validate()) {
-                    _login(brightspaceOrigin(_address.text).origin);
-                  }
-                },
-          icon: const Icon(Icons.login),
-          label: const Text('Connect Brightspace'),
-        ),
-      ],
+          const SizedBox(height: 8),
+          Text(
+            'Enter your school’s Brightspace address, then sign in on its login page.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 20),
+          TextFormField(
+            key: const Key('brightspace-address'),
+            controller: _address,
+            enabled: !busy,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(
+              labelText: 'Brightspace address',
+              hintText: 'https://school.brightspace.com',
+              prefixIcon: Icon(Icons.link_rounded, size: 19),
+            ),
+            validator: (value) {
+              try {
+                brightspaceOrigin(value ?? '');
+                return null;
+              } on FormatException catch (error) {
+                return error.message;
+              }
+            },
+          ),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: busy
+                ? null
+                : () {
+                    if (_form.currentState!.validate()) {
+                      _login(brightspaceOrigin(_address.text).origin);
+                    }
+                  },
+            icon: const Icon(Icons.login),
+            label: const Text('Connect Brightspace'),
+          ),
+        ],
+      ),
     ),
   );
 
@@ -264,6 +270,9 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
       ),
       const SizedBox(height: 16),
       TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: Theme.of(context).colorScheme.error,
+        ),
         onPressed: busy ? null : _disconnect,
         child: const Text('Disconnect Brightspace'),
       ),
@@ -299,6 +308,10 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Disconnect'),
           ),

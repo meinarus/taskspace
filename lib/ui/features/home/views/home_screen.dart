@@ -71,6 +71,7 @@ class HomeScreen extends ConsumerWidget {
     final localizations = MaterialLocalizations.of(context);
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -171,36 +172,35 @@ class HomeScreen extends ConsumerWidget {
                             ],
                           ),
                           const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: FilledButton.icon(
-                                  onPressed: () =>
-                                      showQuickAddTaskSheet(context),
-                                  icon: const Icon(
-                                    Icons.add_task_rounded,
-                                    size: 18,
-                                  ),
-                                  label: const Text('Task'),
-                                ),
+                          ResponsiveActionRow(
+                            first: FilledButton.icon(
+                              onPressed: () => showQuickAddTaskSheet(context),
+                              icon: const Icon(
+                                Icons.add_task_rounded,
+                                size: 18,
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: FilledButton.tonalIcon(
-                                  onPressed: () =>
-                                      context.push('/schedule/new'),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: tokens.subtleSurface,
-                                    foregroundColor: theme.colorScheme.primary,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.calendar_today_outlined,
-                                    size: 17,
-                                  ),
-                                  label: const Text('Class'),
-                                ),
+                              label: const Text(
+                                'Task',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                            ],
+                            ),
+                            second: FilledButton.tonalIcon(
+                              onPressed: () => context.push('/schedule/new'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: tokens.subtleSurface,
+                                foregroundColor: theme.colorScheme.primary,
+                              ),
+                              icon: const Icon(
+                                Icons.calendar_today_outlined,
+                                size: 17,
+                              ),
+                              label: const Text(
+                                'Class',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -262,25 +262,31 @@ class HomeScreen extends ConsumerWidget {
                         ),
                       )
                     else
-                      TaskspaceCard(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        child: Column(
-                          children: [
-                            for (var i = 0; i < data.todayTimeline.length; i++)
-                              _TimelineRow(
-                                item: data.todayTimeline[i],
-                                catalog: catalog,
-                                now: data.now,
-                                nowMinutes: data.nowMinutes,
-                                isFirst: i == 0,
-                                isLast: i == data.todayTimeline.length - 1,
-                                onToggleTask: (task) =>
-                                    _toggleComplete(context, ref, task),
-                              ),
-                          ],
+                      RepaintBoundary(
+                        child: TaskspaceCard(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Column(
+                            children: [
+                              for (
+                                var i = 0;
+                                i < data.todayTimeline.length;
+                                i++
+                              )
+                                _TimelineRow(
+                                  item: data.todayTimeline[i],
+                                  catalog: catalog,
+                                  now: data.now,
+                                  nowMinutes: data.nowMinutes,
+                                  isFirst: i == 0,
+                                  isLast: i == data.todayTimeline.length - 1,
+                                  onToggleTask: (task) =>
+                                      _toggleComplete(context, ref, task),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     if (data.upcomingDoTasks.isNotEmpty) ...[

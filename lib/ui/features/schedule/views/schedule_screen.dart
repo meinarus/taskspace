@@ -70,6 +70,7 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   Future<void> _openMonthPicker(PlannerSnapshot snapshot) async {
     final picked = await showModalBottomSheet<DateTime>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) =>
@@ -107,6 +108,7 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
         const OrganizationCatalog();
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(title: const Text('Schedule')),
       body: SafeArea(
         child: Center(
@@ -271,59 +273,60 @@ class _TodayAgendaView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
       children: [
-        Container(
-          decoration: BoxDecoration(
-            color: tokens.subtleSurface,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: 'Previous day',
-                onPressed: onPreviousDay,
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: onOpenCalendar,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.calendar_today_outlined,
-                          size: 16,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            localizations.formatMediumDate(selectedDate),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall,
+        Material(
+          color: tokens.subtleSurface,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Previous day',
+                  onPressed: onPreviousDay,
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: onOpenCalendar,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.calendar_today_outlined,
+                            size: 16,
+                            color: theme.colorScheme.primary,
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.keyboard_arrow_down,
-                          size: 16,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              localizations.formatMediumDate(selectedDate),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.keyboard_arrow_down,
+                            size: 16,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              IconButton(
-                tooltip: 'Next day',
-                onPressed: onNextDay,
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ],
+                IconButton(
+                  tooltip: 'Next day',
+                  onPressed: onNextDay,
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 18),
@@ -513,38 +516,48 @@ class _WeekView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
       children: [
-        Container(
-          decoration: BoxDecoration(
-            color: tokens.subtleSurface,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: 'Previous week',
-                onPressed: onPreviousWeek,
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Expanded(
-                child: Text(
-                  rangeLabel,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
+        Material(
+          color: tokens.subtleSurface,
+          borderRadius: BorderRadius.circular(14),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Previous week',
+                  onPressed: onPreviousWeek,
+                  icon: const Icon(Icons.chevron_left),
                 ),
-              ),
-              if (!isCurrentWeek)
-                TextButton(onPressed: onJumpToday, child: const Text('Today')),
-              IconButton(
-                tooltip: 'Next week',
-                onPressed: onNextWeek,
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ],
+                Expanded(
+                  child: Text(
+                    rangeLabel,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Next week',
+                  onPressed: onNextWeek,
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
           ),
         ),
+        if (!isCurrentWeek) ...[
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: onJumpToday,
+              icon: const Icon(Icons.today_outlined, size: 16),
+              label: const Text('Today'),
+            ),
+          ),
+        ],
         const SizedBox(height: 10),
         Row(
           children: [
@@ -616,25 +629,35 @@ class _WeekStripCell extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
           child: Column(
             children: [
-              Text(
-                letter,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: isSelected
-                      ? theme.colorScheme.onPrimary.withValues(alpha: 0.85)
-                      : theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  letter,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: isSelected
+                        ? theme.colorScheme.onPrimary.withValues(alpha: 0.85)
+                        : theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                '$dayNumber',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: fg,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '$dayNumber',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: fg,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
               const SizedBox(height: 4),
@@ -728,15 +751,7 @@ class _WeekDayCard extends StatelessWidget {
               ),
             ),
           ),
-          if (day.isEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Nothing scheduled',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ] else ...[
+          if (!day.isEmpty) ...[
             const SizedBox(height: 10),
             for (var i = 0; i < day.classes.length; i++) ...[
               if (i > 0) const SizedBox(height: 8),
@@ -906,23 +921,37 @@ class _ClassesTimetableView extends StatelessWidget {
           ),
         ),
         if (filterSubjects.length > 1) ...[
-          SizedBox(
-            height: 36,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
               children: [
-                _SubjectFilterPill(
-                  label: 'All Subjects',
+                ChoiceChip(
+                  showCheckmark: false,
+                  label: const Text('All Subjects'),
                   selected: effectiveSubjectId == null,
-                  onTap: () => onSelectSubject(null),
+                  onSelected: (_) {
+                    HapticFeedback.selectionClick();
+                    onSelectSubject(null);
+                  },
                 ),
                 for (final subject in filterSubjects) ...[
                   const SizedBox(width: 8),
-                  _SubjectFilterPill(
-                    label: subject.name,
-                    dotColor: tokens.subjectColor(subject.id),
+                  ChoiceChip(
+                    showCheckmark: false,
+                    avatar: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: tokens.subjectColor(subject.id),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    label: Text(subject.name),
                     selected: effectiveSubjectId == subject.id,
-                    onTap: () => onSelectSubject(subject.id),
+                    onSelected: (_) {
+                      HapticFeedback.selectionClick();
+                      onSelectSubject(subject.id);
+                    },
                   ),
                 ],
               ],
@@ -935,62 +964,6 @@ class _ClassesTimetableView extends StatelessWidget {
           const SizedBox(height: 16),
         ],
       ],
-    );
-  }
-}
-
-class _SubjectFilterPill extends StatelessWidget {
-  const _SubjectFilterPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.dotColor,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Color? dotColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = TaskspaceColors.of(context);
-    return Material(
-      color: selected ? theme.colorScheme.primary : tokens.subtleSurface,
-      shape: const StadiumBorder(),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const StadiumBorder(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (dotColor != null) ...[
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: selected ? theme.colorScheme.onPrimary : dotColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: selected
-                      ? theme.colorScheme.onPrimary
-                      : theme.colorScheme.onSurface,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1158,37 +1131,50 @@ class _MonthCalendarSheetState extends State<_MonthCalendarSheet> {
                             child: InkWell(
                               borderRadius: BorderRadius.circular(10),
                               onTap: () => Navigator.pop(context, date),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    '${date.day}',
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: selected
-                                          ? theme.colorScheme.onPrimary
-                                          : inMonth
-                                          ? theme.colorScheme.onSurface
-                                          : theme.colorScheme.onSurfaceVariant
-                                                .withValues(alpha: 0.45),
-                                      fontWeight: selected || isToday
-                                          ? FontWeight.w700
-                                          : FontWeight.w400,
-                                    ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(2),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        '${date.day}',
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: selected
+                                                  ? theme.colorScheme.onPrimary
+                                                  : inMonth
+                                                  ? theme.colorScheme.onSurface
+                                                  : theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant
+                                                        .withValues(
+                                                          alpha: 0.45,
+                                                        ),
+                                              fontWeight: selected || isToday
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w400,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Container(
+                                        width: 4,
+                                        height: 4,
+                                        decoration: BoxDecoration(
+                                          color: hasDot
+                                              ? (selected
+                                                    ? theme
+                                                          .colorScheme
+                                                          .onPrimary
+                                                    : theme.colorScheme.primary)
+                                              : Colors.transparent,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 2),
-                                  Container(
-                                    width: 4,
-                                    height: 4,
-                                    decoration: BoxDecoration(
-                                      color: hasDot
-                                          ? (selected
-                                                ? theme.colorScheme.onPrimary
-                                                : theme.colorScheme.primary)
-                                          : Colors.transparent,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           );

@@ -109,6 +109,7 @@ Future<TaskViewOptions?> showTaskViewFilterSheet(
 }) {
   return showModalBottomSheet<TaskViewOptions>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (context) =>
@@ -162,6 +163,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                   children: [
                     for (final mode in TaskGroupBy.values)
                       ChoiceChip(
+                        showCheckmark: false,
                         label: Text(mode.label),
                         selected: _options.groupBy == mode,
                         onSelected: (_) => setState(
@@ -178,6 +180,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                   children: [
                     for (final sort in TaskSortBy.values)
                       ChoiceChip(
+                        showCheckmark: false,
                         label: Text(sort.label),
                         selected: _options.sortBy == sort,
                         onSelected: (_) => setState(
@@ -188,25 +191,23 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                 ),
                 const SizedBox(height: 14),
                 _SectionLabel('Direction', theme),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Ascending'),
-                      selected: _options.ascending,
-                      onSelected: (_) => setState(
-                        () => _options = _options.copyWith(ascending: true),
-                      ),
+                TaskspaceSegmentedControl<bool>(
+                  options: const [
+                    SegmentOption(
+                      value: true,
+                      label: 'Ascending',
+                      icon: Icons.arrow_upward_rounded,
                     ),
-                    ChoiceChip(
-                      label: const Text('Descending'),
-                      selected: !_options.ascending,
-                      onSelected: (_) => setState(
-                        () => _options = _options.copyWith(ascending: false),
-                      ),
+                    SegmentOption(
+                      value: false,
+                      label: 'Descending',
+                      icon: Icons.arrow_downward_rounded,
                     ),
                   ],
+                  selected: _options.ascending,
+                  onChanged: (asc) => setState(
+                    () => _options = _options.copyWith(ascending: asc),
+                  ),
                 ),
                 const SizedBox(height: 22),
                 const Divider(),
@@ -220,6 +221,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                     runSpacing: 8,
                     children: [
                       ChoiceChip(
+                        showCheckmark: false,
                         label: const Text('All'),
                         selected: _options.subjectId == null,
                         onSelected: (_) => setState(
@@ -229,6 +231,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                       ),
                       for (final subject in subjects)
                         ChoiceChip(
+                          showCheckmark: false,
                           label: Text(subject.name),
                           selected: _options.subjectId == subject.id,
                           onSelected: (_) => setState(
@@ -247,6 +250,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                   runSpacing: 8,
                   children: [
                     ChoiceChip(
+                      showCheckmark: false,
                       label: const Text('All'),
                       selected:
                           !_options.inboxOnly && _options.folderId == null,
@@ -258,6 +262,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                       ),
                     ),
                     ChoiceChip(
+                      showCheckmark: false,
                       label: const Text('Inbox'),
                       selected: _options.inboxOnly,
                       onSelected: (_) => setState(
@@ -269,6 +274,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                     ),
                     for (final folder in folders)
                       ChoiceChip(
+                        showCheckmark: false,
                         label: Text(folder.name),
                         selected:
                             !_options.inboxOnly &&
@@ -290,6 +296,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                   children: [
                     for (final dateFilter in TaskDateFilter.values)
                       ChoiceChip(
+                        showCheckmark: false,
                         label: Text(dateFilter.label),
                         selected: _options.dateFilter == dateFilter,
                         onSelected: (_) => setState(
@@ -307,6 +314,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                   runSpacing: 8,
                   children: [
                     ChoiceChip(
+                      showCheckmark: false,
                       label: const Text('All'),
                       selected: _options.priority == null,
                       onSelected: (_) => setState(
@@ -315,6 +323,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                     ),
                     for (final priority in TaskPriority.values.reversed)
                       ChoiceChip(
+                        showCheckmark: false,
                         label: Text(priority.label),
                         selected: _options.priority == priority,
                         onSelected: (_) => setState(
@@ -332,6 +341,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                     runSpacing: 8,
                     children: [
                       ChoiceChip(
+                        showCheckmark: false,
                         label: const Text('All'),
                         selected: _options.tagId == null,
                         onSelected: (_) => setState(
@@ -340,6 +350,7 @@ class _TaskViewFilterSheetState extends State<_TaskViewFilterSheet> {
                       ),
                       for (final tag in tags)
                         ChoiceChip(
+                          showCheckmark: false,
                           label: Text(tag.name),
                           selected: _options.tagId == tag.id,
                           onSelected: (_) => setState(

@@ -164,6 +164,10 @@ class _ClassScheduleFormScreenState
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),
@@ -294,30 +298,49 @@ class _ClassScheduleFormScreenState
                                       ),
                                     )
                                   else
-                                    DropdownButtonFormField<int>(
-                                      key: ValueKey((
+                                    TaskspaceDropdownField<int>(
+                                      fieldKey: ValueKey((
                                         'schedule-subject',
                                         validSubjectId,
                                         subjects.length,
                                       )),
-                                      initialValue: validSubjectId,
-                                      isExpanded: true,
+                                      value: validSubjectId,
                                       decoration: InputDecoration(
-                                        hintText: 'Select subject',
+                                        hintText: subjects.isEmpty
+                                            ? 'Add a subject first'
+                                            : 'Select subject',
                                         errorText: subjectError,
                                       ),
                                       items: [
                                         for (final item in subjects)
                                           DropdownMenuItem(
                                             value: item.id,
-                                            child: Text(
-                                              item.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
+                                            child: Row(
+                                              children: [
+                                                Container(
+                                                  width: 8,
+                                                  height: 8,
+                                                  decoration: BoxDecoration(
+                                                    color: tokens.subjectColor(
+                                                      item.id,
+                                                    ),
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Text(
+                                                    item.name,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                       ],
-                                      onChanged: saving
+                                      onChanged: saving || subjects.isEmpty
                                           ? null
                                           : (value) => setState(
                                               () => _subjectId = value,
@@ -381,32 +404,25 @@ class _ClassScheduleFormScreenState
                                     ),
                                   ),
                                   const SizedBox(height: 16),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: _TimeFieldCard(
-                                          key: const Key('schedule-start-time'),
-                                          label: 'START TIME',
-                                          value: formatScheduleTime(
-                                            context,
-                                            _startMinutes,
-                                          ),
-                                          onTap: saving ? null : _pickStartTime,
-                                        ),
+                                  ResponsiveActionRow(
+                                    first: _TimeFieldCard(
+                                      key: const Key('schedule-start-time'),
+                                      label: 'START TIME',
+                                      value: formatScheduleTime(
+                                        context,
+                                        _startMinutes,
                                       ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: _TimeFieldCard(
-                                          key: const Key('schedule-end-time'),
-                                          label: 'END TIME',
-                                          value: formatScheduleTime(
-                                            context,
-                                            _endMinutes,
-                                          ),
-                                          onTap: saving ? null : _pickEndTime,
-                                        ),
+                                      onTap: saving ? null : _pickStartTime,
+                                    ),
+                                    second: _TimeFieldCard(
+                                      key: const Key('schedule-end-time'),
+                                      label: 'END TIME',
+                                      value: formatScheduleTime(
+                                        context,
+                                        _endMinutes,
                                       ),
-                                    ],
+                                      onTap: saving ? null : _pickEndTime,
+                                    ),
                                   ),
                                   if (timeError != null) ...[
                                     const SizedBox(height: 8),
@@ -484,8 +500,7 @@ class _ClassScheduleFormScreenState
                                     textCapitalization:
                                         TextCapitalization.sentences,
                                     decoration: const InputDecoration(
-                                      hintText:
-                                          'e.g., Room 204, Lab 1, or Online',
+                                      hintText: 'Room, building, or online',
                                       prefixIcon: Icon(
                                         Icons.meeting_room_outlined,
                                         size: 19,
@@ -529,21 +544,19 @@ class _ClassScheduleFormScreenState
                                               'Class reminder',
                                               style: theme.textTheme.titleSmall,
                                             ),
-                                            Text(
-                                              _reminderMinutesBefore == null
-                                                  ? 'Off'
-                                                  : formatReminderOffset(
-                                                      _reminderMinutesBefore,
-                                                      atZeroLabel:
-                                                          'At class time',
+                                            if (_reminderMinutesBefore != null)
+                                              Text(
+                                                formatReminderOffset(
+                                                  _reminderMinutesBefore,
+                                                  atZeroLabel: 'At class time',
+                                                ),
+                                                style: theme.textTheme.bodySmall
+                                                    ?.copyWith(
+                                                      color: theme
+                                                          .colorScheme
+                                                          .onSurfaceVariant,
                                                     ),
-                                              style: theme.textTheme.bodySmall
-                                                  ?.copyWith(
-                                                    color: theme
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                            ),
+                                              ),
                                           ],
                                         ),
                                       ),
@@ -568,6 +581,7 @@ class _ClassScheduleFormScreenState
                                         for (final minutes
                                             in classReminderPresets)
                                           ChoiceChip(
+                                            showCheckmark: false,
                                             label: Text(
                                               formatReminderChip(minutes),
                                             ),

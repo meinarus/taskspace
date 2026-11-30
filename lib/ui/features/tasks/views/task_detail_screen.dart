@@ -34,6 +34,10 @@ class TaskDetailScreen extends ConsumerWidget {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete task'),
           ),
@@ -103,33 +107,30 @@ class TaskDetailScreen extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          SelectableText(
+                            task.title,
+                            style: theme.textTheme.headlineSmall,
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
                             children: [
-                              Expanded(
-                                child: SelectableText(
-                                  task.title,
-                                  style: theme.textTheme.headlineSmall,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
                               PriorityPill(
                                 priority: task.priority,
                                 compact: false,
                               ),
+                              if (task.isBrightspaceImported)
+                                StatusPill(
+                                  label:
+                                      'Brightspace · ${task.brightspaceItemKind!.label}',
+                                  icon: Icons.school_outlined,
+                                  backgroundColor: tokens.subtleSurface,
+                                  foregroundColor:
+                                      theme.colorScheme.onSurfaceVariant,
+                                ),
                             ],
                           ),
-                          if (task.isBrightspaceImported) ...[
-                            const SizedBox(height: 10),
-                            StatusPill(
-                              label:
-                                  'Brightspace · ${task.brightspaceItemKind!.label}',
-                              icon: Icons.school_outlined,
-                              backgroundColor: tokens.subtleSurface,
-                              foregroundColor:
-                                  theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ],
                           const SizedBox(height: 18),
                           FilledButton.icon(
                             onPressed: busy
@@ -203,7 +204,9 @@ class TaskDetailScreen extends ConsumerWidget {
                               ),
                             ),
                           ],
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
+                          const Divider(),
+                          const SizedBox(height: 14),
                           TaskOrganizationSummary(task: task),
                         ],
                       ),

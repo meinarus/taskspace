@@ -18,14 +18,32 @@ Future<int?> showQuickAddTaskSheet(
 }) {
   return showModalBottomSheet<int?>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (context) => _QuickAddTaskSheet(
-      initialDueAt: initialDueAt,
-      initialDoAt: initialDoAt,
-      initialGroup: initialGroup,
+    builder: (context) => _KeyboardInsetPadding(
+      child: _QuickAddTaskSheet(
+        initialDueAt: initialDueAt,
+        initialDoAt: initialDoAt,
+        initialGroup: initialGroup,
+      ),
     ),
   );
+}
+
+class _KeyboardInsetPadding extends StatelessWidget {
+  const _KeyboardInsetPadding({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: child,
+    );
+  }
 }
 
 class _QuickAddTaskSheet extends ConsumerStatefulWidget {
@@ -46,6 +64,10 @@ class _QuickAddTaskSheet extends ConsumerStatefulWidget {
 class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
   final _titleController = TextEditingController();
   final _notesController = TextEditingController();
+  final _titleFocusNode = FocusNode();
+  Animation<double>? _routeAnimation;
+  bool _scheduledInitialFocus = false;
+
   DateTime? _dueAt;
   DateTime? _doAt;
   TaskPriority _priority = TaskPriority.medium;
@@ -77,13 +99,45 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_scheduledInitialFocus) return;
+    _scheduledInitialFocus = true;
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation == null || animation.status == AnimationStatus.completed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _focusTitleIfReady());
+    } else {
+      _routeAnimation = animation;
+      animation.addStatusListener(_handleRouteAnimationStatus);
+    }
+  }
+
+  void _handleRouteAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
+      _routeAnimation = null;
+      _focusTitleIfReady();
+    }
+  }
+
+  void _focusTitleIfReady() {
+    if (!mounted) return;
+    if (!_titleFocusNode.hasFocus) {
+      _titleFocusNode.requestFocus();
+    }
+  }
+
+  @override
   void dispose() {
+    _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
+    _titleFocusNode.dispose();
     _titleController.dispose();
     _notesController.dispose();
     super.dispose();
   }
 
   Future<void> _pickDueDate() async {
+    _titleFocusNode.unfocus();
     final now = DateTime.now();
     final date = await showDatePicker(
       context: context,
@@ -112,6 +166,7 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
   }
 
   Future<void> _pickDoDate() async {
+    _titleFocusNode.unfocus();
     final now = DateTime.now();
     final date = await showDatePicker(
       context: context,
@@ -125,29 +180,101 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
     });
   }
 
-  Future<void> _pickPriority() async {
-    final picked = await showModalBottomSheet<TaskPriority>(
+  Future<T?> _showOptionSheet<T>({
+    required String title,
+    required List<_PickerOption<T>> options,
+    required T? current,
+    String? emptyMessage,
+  }) {
+    _titleFocusNode.unfocus();
+    return showModalBottomSheet<T>(
       context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const BottomSheetHeader(title: 'Priority'),
-            for (final priority in TaskPriority.values.reversed)
-              ListTile(
-                title: Text(priority.label),
-                trailing: priority == _priority
-                    ? Icon(
-                        Icons.check,
-                        color: Theme.of(context).colorScheme.primary,
-                      )
-                    : null,
-                onTap: () => Navigator.pop(context, priority),
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) {
+        final theme = Theme.of(context);
+        final maxHeight = MediaQuery.sizeOf(context).height * 0.72;
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BottomSheetHeader(title: title),
+                if (options.isEmpty && emptyMessage != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                    child: Text(
+                      emptyMessage,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                      itemCount: options.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 2),
+                      itemBuilder: (context, index) {
+                        final option = options[index];
+                        final selected = option.value == current;
+                        return ListTile(
+                          selected: selected,
+                          leading: option.leading,
+                          title: Text(
+                            option.label,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: selected
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  color: theme.colorScheme.primary,
+                                )
+                              : null,
+                          onTap: () => Navigator.pop(context, option.value),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickPriority() async {
+    final tokens = TaskspaceColors.of(context);
+    final picked = await _showOptionSheet<TaskPriority>(
+      title: 'Priority',
+      current: _priority,
+      options: [
+        for (final priority in TaskPriority.values.reversed)
+          _PickerOption(
+            value: priority,
+            label: priority.label,
+            leading: Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: switch (priority) {
+                  TaskPriority.high => tokens.highPriorityFg,
+                  TaskPriority.medium => tokens.mediumPriorityFg,
+                  TaskPriority.low => tokens.lowPriorityFg,
+                },
+                shape: BoxShape.circle,
               ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+            ),
+          ),
+      ],
     );
     if (picked != null && mounted) setState(() => _priority = picked);
   }
@@ -161,38 +288,22 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
       );
       return;
     }
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const BottomSheetHeader(title: 'Reminder'),
-            ListTile(
-              title: const Text('None'),
-              trailing: _reminderMinutesBefore == null
-                  ? Icon(
-                      Icons.check,
-                      color: Theme.of(context).colorScheme.primary,
-                    )
-                  : null,
-              onTap: () => Navigator.pop(context, -1),
-            ),
-            for (final minutes in taskReminderPresets)
-              ListTile(
-                title: Text(formatReminderOffset(minutes)),
-                trailing: _reminderMinutesBefore == minutes
-                    ? Icon(
-                        Icons.check,
-                        color: Theme.of(context).colorScheme.primary,
-                      )
-                    : null,
-                onTap: () => Navigator.pop(context, minutes),
-              ),
-            const SizedBox(height: 8),
-          ],
+    final picked = await _showOptionSheet<int>(
+      title: 'Reminder',
+      current: _reminderMinutesBefore ?? -1,
+      options: [
+        const _PickerOption(
+          value: -1,
+          label: 'None',
+          leading: Icon(Icons.notifications_off_outlined, size: 20),
         ),
-      ),
+        for (final minutes in taskReminderPresets)
+          _PickerOption(
+            value: minutes,
+            label: formatReminderOffset(minutes),
+            leading: const Icon(Icons.notifications_none_outlined, size: 20),
+          ),
+      ],
     );
     if (picked != null && mounted) {
       setState(() => _reminderMinutesBefore = picked < 0 ? null : picked);
@@ -205,50 +316,37 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
     int? current,
     ValueChanged<int?> onSelected,
   ) async {
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            BottomSheetHeader(title: kind.heading),
-            if (items.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                child: Text(
-                  'No ${kind.heading.toLowerCase()} yet. Add them in Settings → Organization.',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              )
-            else ...[
-              ListTile(
-                title: Text('No ${kind.singular}'),
-                trailing: current == null
-                    ? Icon(
-                        Icons.check,
-                        color: Theme.of(context).colorScheme.primary,
-                      )
-                    : null,
-                onTap: () => Navigator.pop(context, -1),
+    final tokens = TaskspaceColors.of(context);
+    final picked = await _showOptionSheet<int>(
+      title: kind.heading,
+      current: current ?? -1,
+      emptyMessage: items.isEmpty
+          ? 'No ${kind.heading.toLowerCase()} yet. Add them in Settings → Organization.'
+          : null,
+      options: items.isEmpty
+          ? const []
+          : [
+              _PickerOption(
+                value: -1,
+                label: 'No ${kind.singular}',
+                leading: const Icon(Icons.not_interested_outlined, size: 18),
               ),
               for (final item in items)
-                ListTile(
-                  title: Text(item.name),
-                  trailing: current == item.id
-                      ? Icon(
-                          Icons.check,
-                          color: Theme.of(context).colorScheme.primary,
+                _PickerOption(
+                  value: item.id,
+                  label: item.name,
+                  leading: kind == OrganizationKind.subject
+                      ? Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: tokens.subjectColor(item.id),
+                            shape: BoxShape.circle,
+                          ),
                         )
-                      : null,
-                  onTap: () => Navigator.pop(context, item.id),
+                      : const Icon(Icons.folder_outlined, size: 20),
                 ),
-              const SizedBox(height: 8),
             ],
-          ],
-        ),
-      ),
     );
     if (picked != null && mounted) {
       onSelected(picked < 0 ? null : picked);
@@ -256,61 +354,79 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
   }
 
   Future<void> _pickTags(List<OrganizationItem> tags) async {
+    _titleFocusNode.unfocus();
     final draft = {..._labelIds};
     final saved = await showModalBottomSheet<bool>(
       context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) => StatefulBuilder(
-        builder: (context, setModalState) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const BottomSheetHeader(title: 'Tags'),
-              if (tags.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                  child: Text(
-                    'No tags yet. Add them in Settings → Organization.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              else ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final tag in tags)
-                        FilterChip(
-                          label: Text(tag.name),
-                          selected: draft.contains(tag.id),
-                          onSelected: (selected) => setModalState(() {
-                            if (selected) {
-                              draft.add(tag.id);
-                            } else {
-                              draft.remove(tag.id);
-                            }
-                          }),
+        builder: (context, setModalState) {
+          final maxHeight = MediaQuery.sizeOf(context).height * 0.72;
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const BottomSheetHeader(title: 'Tags'),
+                  if (tags.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                      child: Text(
+                        'No tags yet. Add them in Settings → Organization.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: const Text('Done'),
+                      ),
+                    )
+                  else ...[
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final tag in tags)
+                                FilterChip(
+                                  label: Text(tag.name),
+                                  selected: draft.contains(tag.id),
+                                  onSelected: (selected) => setModalState(() {
+                                    if (selected) {
+                                      draft.add(tag.id);
+                                    } else {
+                                      draft.remove(tag.id);
+                                    }
+                                  }),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          child: const Text('Done'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
     if (saved == true && mounted) {
@@ -329,38 +445,22 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
       );
       return;
     }
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const BottomSheetHeader(title: 'Repeat'),
-            ListTile(
-              title: const Text('Does not repeat'),
-              trailing: _repeat == null
-                  ? Icon(
-                      Icons.check,
-                      color: Theme.of(context).colorScheme.primary,
-                    )
-                  : null,
-              onTap: () => Navigator.pop(context, -1),
-            ),
-            for (final option in TaskRepeat.values)
-              ListTile(
-                title: Text(option.label),
-                trailing: _repeat == option
-                    ? Icon(
-                        Icons.check,
-                        color: Theme.of(context).colorScheme.primary,
-                      )
-                    : null,
-                onTap: () => Navigator.pop(context, option.index),
-              ),
-            const SizedBox(height: 8),
-          ],
+    final picked = await _showOptionSheet<int>(
+      title: 'Repeat',
+      current: _repeat?.index ?? -1,
+      options: [
+        const _PickerOption(
+          value: -1,
+          label: 'Does not repeat',
+          leading: Icon(Icons.block_outlined, size: 18),
         ),
-      ),
+        for (final option in TaskRepeat.values)
+          _PickerOption(
+            value: option.index,
+            label: option.label,
+            leading: const Icon(Icons.repeat, size: 20),
+          ),
+      ],
     );
     if (picked != null && mounted) {
       setState(() => _repeat = picked < 0 ? null : TaskRepeat.values[picked]);
@@ -429,10 +529,9 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
 
     final subjectName = catalog.nameOf(OrganizationKind.subject, _subjectId);
     final folderName = catalog.nameOf(OrganizationKind.folder, _folderId);
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
+    return SafeArea(
+      top: false,
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -447,7 +546,8 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
                   TextField(
                     key: const ValueKey('quick-task-title'),
                     controller: _titleController,
-                    autofocus: true,
+                    focusNode: _titleFocusNode,
+                    textCapitalization: TextCapitalization.sentences,
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _submit(),
                     onChanged: (_) {
@@ -456,8 +556,7 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
                       }
                     },
                     decoration: InputDecoration(
-                      labelText: 'Task',
-                      hintText: 'e.g., Finish lab report',
+                      hintText: 'Task name',
                       errorText: _titleError,
                       fillColor: tokens.card,
                     ),
@@ -571,71 +670,82 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
                   ),
                   const SizedBox(height: 12),
                   TaskspaceCard(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
+                    padding: EdgeInsets.zero,
                     radius: 14,
                     backgroundColor: tokens.subtleSurface,
                     borderColor: Colors.transparent,
-                    onTap: () => setState(() => _showDetails = !_showDetails),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.notes_rounded,
-                              size: 18,
-                              color: theme.colorScheme.onSurfaceVariant,
+                        InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () =>
+                              setState(() => _showDetails = !_showDetails),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Details',
-                                    style: theme.textTheme.labelLarge,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.notes_rounded,
+                                  size: 18,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Details',
+                                        style: theme.textTheme.labelLarge,
+                                      ),
+                                      if (!_showDetails &&
+                                          _notesController.text
+                                              .trim()
+                                              .isNotEmpty)
+                                        Text(
+                                          _notesController.text.trim(),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                    ],
                                   ),
-                                  if (!_showDetails)
-                                    Text(
-                                      _notesController.text.trim().isEmpty
-                                          ? 'Notes and description'
-                                          : _notesController.text.trim(),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: theme
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                          ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            Icon(
-                              _showDetails
-                                  ? Icons.keyboard_arrow_up
-                                  : Icons.keyboard_arrow_down,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ],
-                        ),
-                        if (_showDetails) ...[
-                          const SizedBox(height: 10),
-                          TextField(
-                            key: const ValueKey('quick-task-notes'),
-                            controller: _notesController,
-                            minLines: 2,
-                            maxLines: 4,
-                            decoration: InputDecoration(
-                              hintText: 'Add notes or submission details',
-                              fillColor: tokens.card,
+                                ),
+                                Icon(
+                                  _showDetails
+                                      ? Icons.keyboard_arrow_up
+                                      : Icons.keyboard_arrow_down,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
+                        if (_showDetails)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                            child: TextField(
+                              key: const ValueKey('quick-task-notes'),
+                              controller: _notesController,
+                              minLines: 2,
+                              maxLines: 4,
+                              textCapitalization: TextCapitalization.sentences,
+                              decoration: InputDecoration(
+                                hintText: 'Add notes',
+                                fillColor: tokens.card,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -662,6 +772,14 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
   }
 }
 
+class _PickerOption<T> {
+  const _PickerOption({required this.value, required this.label, this.leading});
+
+  final T value;
+  final String label;
+  final Widget? leading;
+}
+
 class _QuickChip extends StatelessWidget {
   const _QuickChip({
     required this.icon,
@@ -680,50 +798,23 @@ class _QuickChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final tokens = TaskspaceColors.of(context);
     final fg = selected
         ? theme.colorScheme.primary
         : theme.colorScheme.onSurfaceVariant;
 
-    return Material(
-      color: selected ? theme.colorScheme.primaryContainer : tokens.card,
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: selected
-              ? theme.colorScheme.primary.withValues(alpha: 0.35)
-              : tokens.cardBorder,
-        ),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const StadiumBorder(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: fg),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: selected
-                      ? theme.colorScheme.onPrimaryContainer
-                      : theme.colorScheme.onSurface,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                ),
-              ),
-              if (onClear != null) ...[
-                const SizedBox(width: 4),
-                GestureDetector(
-                  onTap: onClear,
-                  child: Icon(Icons.close, size: 14, color: fg),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+    return InputChip(
+      avatar: Icon(icon, size: 16, color: fg),
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      onPressed: onTap,
+      onDeleted: onClear,
+      deleteIcon: onClear == null
+          ? null
+          : Icon(Icons.close, size: 16, color: fg),
+      deleteButtonTooltipMessage: onClear == null ? null : 'Clear $label',
     );
   }
 }
