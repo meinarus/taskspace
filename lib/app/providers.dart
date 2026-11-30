@@ -10,6 +10,7 @@ import '../data/repositories/drift_organization_repository.dart';
 import '../data/repositories/drift_schedule_repository.dart';
 import '../data/repositories/drift_task_repository.dart';
 import '../data/repositories/organization_repository.dart';
+import '../data/repositories/preferences_repository.dart';
 import '../data/repositories/schedule_repository.dart';
 import '../data/repositories/task_repository.dart';
 import '../data/services/backup_file_service.dart';
@@ -67,3 +68,9 @@ final backupRepositoryProvider = Provider<BackupRepository>((ref) {
 final backupFileServiceProvider = Provider<BackupFileService>(
   (ref) => AndroidBackupFileService(),
 );
+
+final preferencesRepositoryProvider = Provider<PreferencesRepository>((ref) {
+  final repository = FilePreferencesRepository();
+  ref.onDispose(() => unawaited(repository.close()));
+  return repository;
+});

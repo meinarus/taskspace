@@ -8,6 +8,7 @@ import '../ui/core/theme/app_theme.dart';
 import '../ui/features/brightspace/view_models/brightspace_providers.dart';
 import '../ui/features/organization/view_models/organization_providers.dart';
 import '../ui/features/schedule/view_models/schedule_providers.dart';
+import '../ui/features/settings/view_models/settings_providers.dart';
 import '../ui/features/tasks/view_models/task_providers.dart';
 import 'providers.dart';
 import 'router.dart';
@@ -72,10 +73,14 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
         : null;
     if (!_syncedStartupReminders) {
       _syncedStartupReminders = true;
+      final prefs = ref.read(appPreferencesProvider);
       unawaited(
         ref
             .read(reminderSchedulerProvider)
-            .resyncAll(tasks: tasks, schedules: schedules),
+            .resyncAll(
+              tasks: prefs.taskRemindersEnabled ? tasks : const [],
+              schedules: prefs.classRemindersEnabled ? schedules : const [],
+            ),
       );
     }
     unawaited(
@@ -89,11 +94,13 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
   Widget build(BuildContext context) {
     ref.listen(tasksProvider, (_, _) => _syncPlannerServicesIfReady());
     ref.listen(schedulesProvider, (_, _) => _syncPlannerServicesIfReady());
+    final preferences = ref.watch(appPreferencesProvider);
     return MaterialApp.router(
       title: 'Taskspace',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
+      themeMode: preferences.themeMode,
       routerConfig: ref.watch(routerProvider),
     );
   }

@@ -10,10 +10,10 @@ import '../ui/features/brightspace/views/brightspace_screen.dart';
 import '../ui/features/home/views/home_screen.dart';
 import '../ui/features/organization/views/organization_screen.dart';
 import '../ui/features/organization/views/organization_tasks_screen.dart';
-import '../ui/features/planner/views/planner_screen.dart';
 import '../ui/features/schedule/views/class_schedule_edit_screen.dart';
 import '../ui/features/schedule/views/class_schedule_form_screen.dart';
 import '../ui/features/schedule/views/schedule_screen.dart';
+import '../ui/features/settings/views/settings_screen.dart';
 import '../ui/features/tasks/views/task_detail_screen.dart';
 import '../ui/features/tasks/views/task_edit_screen.dart';
 import '../ui/features/tasks/views/task_form_screen.dart';
@@ -83,15 +83,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/planner',
-                name: 'planner',
-                builder: (context, state) => const PlannerScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
                 path: '/schedule',
                 name: 'schedule',
                 builder: (context, state) => const ScheduleScreen(),
@@ -114,8 +105,18 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/settings',
+                name: 'settings',
+                builder: (context, state) => const SettingsScreen(),
+              ),
+            ],
+          ),
         ],
       ),
+      GoRoute(path: '/planner', redirect: (context, state) => '/schedule'),
       GoRoute(
         path: '/backup',
         parentNavigatorKey: rootNavigatorKey,
@@ -143,7 +144,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/organization',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (context, state) => const OrganizationScreen(),
+        builder: (context, state) => OrganizationScreen(
+          initialKind: state.extra is OrganizationKind
+              ? state.extra as OrganizationKind
+              : null,
+        ),
         routes: [
           GoRoute(
             path: ':kind/:id',
