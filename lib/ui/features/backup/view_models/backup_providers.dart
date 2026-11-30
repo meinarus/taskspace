@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../domain/models/planner_backup.dart';
 import '../../schedule/view_models/schedule_providers.dart';
+import '../../settings/view_models/settings_providers.dart';
 import '../../tasks/view_models/task_providers.dart';
 
 enum BackupFeedbackKind { success, info, error }
@@ -18,7 +19,10 @@ class BackupActions extends Notifier<AsyncValue<void>> {
   @override
   AsyncValue<void> build() => const AsyncData(null);
 
-  Future<BackupFeedback> exportBackup() async {
+  Future<PlannerBackup> buildSnapshot() =>
+      ref.read(backupRepositoryProvider).exportBackup();
+
+  Future<BackupFeedback> exportBackup({PlannerBackup? snapshot}) async {
     if (state.isLoading) {
       return const BackupFeedback(
         kind: BackupFeedbackKind.info,
@@ -27,7 +31,8 @@ class BackupActions extends Notifier<AsyncValue<void>> {
     }
     state = const AsyncLoading();
     try {
-      final backup = await ref.read(backupRepositoryProvider).exportBackup();
+      final backup =
+          snapshot ?? await ref.read(backupRepositoryProvider).exportBackup();
       final saved = await ref
           .read(backupFileServiceProvider)
           .saveBackupFile(
@@ -93,7 +98,29 @@ class BackupActions extends Notifier<AsyncValue<void>> {
     }
   }
 
-  Future<BackupFeedback> restoreBackup(PlannerBackup backup) async {
+  ({PlannerBackup? backup, BackupFeedback? error}) validateBackupText(
+    String raw,
+  ) {
+    try {
+      return (backup: PlannerBackup.parseJson(raw), error: null);
+    } catch (error) {
+      return (
+        backup: null,
+        error: BackupFeedback(
+          kind: BackupFeedbackKind.error,
+          message: _friendlyMessage(
+            error,
+            'Pasted JSON is not a valid Taskspace backup.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<BackupFeedback> restoreBackup(
+    PlannerBackup backup, {
+    BackupRestoreMode mode = BackupRestoreMode.replace,
+  }) async {
     if (state.isLoading) {
       return const BackupFeedback(
         kind: BackupFeedbackKind.info,
@@ -111,30 +138,44 @@ class BackupActions extends Notifier<AsyncValue<void>> {
 
       final result = await ref
           .read(backupRepositoryProvider)
-          .restoreBackup(backup);
+          .restoreBackup(backup, mode: mode);
 
       final scheduler = ref.read(reminderSchedulerProvider);
-      for (final task in existingTasks) {
-        await scheduler.cancelTaskReminder(task.id);
-      }
-      for (final schedule in existingSchedules) {
-        await scheduler.cancelScheduleReminder(schedule.id);
+      if (mode == BackupRestoreMode.replace) {
+        for (final task in existingTasks) {
+          await scheduler.cancelTaskReminder(task.id);
+        }
+        for (final schedule in existingSchedules) {
+          await scheduler.cancelScheduleReminder(schedule.id);
+        }
       }
 
-      final restoredTasks = backup.toPlannerTasks();
-      final restoredSchedules = backup.toClassScheduleEntries();
-      final restoredCatalog = backup.toOrganizationCatalog();
+      final prefs = ref.read(appPreferencesProvider);
+      final currentTasks = mode == BackupRestoreMode.replace
+          ? backup.toPlannerTasks()
+          : (ref.read(tasksProvider).asData?.value ??
+                await ref.read(taskRepositoryProvider).watchTasks().first);
+      final currentSchedules = mode == BackupRestoreMode.replace
+          ? backup.toClassScheduleEntries()
+          : (ref.read(schedulesProvider).asData?.value ??
+                await ref
+                    .read(scheduleRepositoryProvider)
+                    .watchSchedules()
+                    .first);
+      final currentCatalog = mode == BackupRestoreMode.replace
+          ? backup.toOrganizationCatalog()
+          : await ref.read(organizationRepositoryProvider).watchCatalog().first;
 
       await scheduler.resyncAll(
-        tasks: restoredTasks,
-        schedules: restoredSchedules,
+        tasks: prefs.taskRemindersEnabled ? currentTasks : const [],
+        schedules: prefs.classRemindersEnabled ? currentSchedules : const [],
       );
       await ref
           .read(homeWidgetUpdaterProvider)
           .updateWidgets(
-            tasks: restoredTasks,
-            schedules: restoredSchedules,
-            catalog: restoredCatalog,
+            tasks: currentTasks,
+            schedules: currentSchedules,
+            catalog: currentCatalog,
           );
 
       if (ref.mounted) {
@@ -143,10 +184,11 @@ class BackupActions extends Notifier<AsyncValue<void>> {
         state = const AsyncData(null);
       }
 
+      final verb = mode == BackupRestoreMode.merge ? 'Merged' : 'Restored';
       return BackupFeedback(
         kind: BackupFeedbackKind.success,
         message:
-            'Restored ${result.taskCount} tasks, '
+            '$verb ${result.taskCount} tasks, '
             '${result.scheduleCount} classes, and '
             '${result.groupCount} groups.',
       );
