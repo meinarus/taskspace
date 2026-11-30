@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="tasks_widget_label">Upcoming Tasks</string>
+    <string name="tasks_widget_label">Upcoming tasks</string>
     <string name="tasks_widget_description">Shows your upcoming and overdue Taskspace deadlines.</string>
-    <string name="schedule_widget_label">Class Schedule</string>
+    <string name="schedule_widget_label">Today\'s classes</string>
     <string name="schedule_widget_description">Shows today\'s or your next scheduled classes in Taskspace.</string>
-    <string name="widget_open_action">Open</string>
+    <string name="widget_open_action">Open ↗</string>
 </resources>

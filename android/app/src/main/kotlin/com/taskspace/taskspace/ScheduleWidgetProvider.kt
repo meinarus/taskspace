@@ -18,10 +18,10 @@ class ScheduleWidgetProvider : HomeWidgetProvider() {
         widgetData: SharedPreferences,
     ) {
         val rowIds = listOf(
-            WidgetRowIds(R.id.schedule_item_1, R.id.schedule_item_1_title, R.id.schedule_item_1_meta),
-            WidgetRowIds(R.id.schedule_item_2, R.id.schedule_item_2_title, R.id.schedule_item_2_meta),
-            WidgetRowIds(R.id.schedule_item_3, R.id.schedule_item_3_title, R.id.schedule_item_3_meta),
-            WidgetRowIds(R.id.schedule_item_4, R.id.schedule_item_4_title, R.id.schedule_item_4_meta),
+            WidgetRowIds(R.id.schedule_item_1, R.id.schedule_item_1_title, R.id.schedule_item_1_meta, R.id.schedule_item_1_badge),
+            WidgetRowIds(R.id.schedule_item_2, R.id.schedule_item_2_title, R.id.schedule_item_2_meta, R.id.schedule_item_2_badge),
+            WidgetRowIds(R.id.schedule_item_3, R.id.schedule_item_3_title, R.id.schedule_item_3_meta, R.id.schedule_item_3_badge),
+            WidgetRowIds(R.id.schedule_item_4, R.id.schedule_item_4_title, R.id.schedule_item_4_meta, R.id.schedule_item_4_badge),
         )
 
         val now = Calendar.getInstance()
@@ -59,6 +59,8 @@ class ScheduleWidgetProvider : HomeWidgetProvider() {
 
         val secondaryColor = context.getColor(R.color.widget_text_secondary)
         val accentColor = context.getColor(R.color.widget_accent)
+        val onAccentColor = context.getColor(R.color.widget_on_accent)
+        val softBadgeFg = context.getColor(R.color.widget_badge_soft_fg)
         val launchIntent = WidgetSupport.launchAppIntent(context, "schedule")
 
         for (appWidgetId in appWidgetIds) {
@@ -73,6 +75,7 @@ class ScheduleWidgetProvider : HomeWidgetProvider() {
             } else {
                 views.setViewVisibility(R.id.schedule_widget_empty, View.GONE)
                 val visibleCount = minOf(entryCount, rowIds.size)
+                var markedNext = false
                 for (i in 0 until visibleCount) {
                     val item = selectedEntries!!.getJSONObject(i)
                     val subject = item.optString("subject", "")
@@ -80,11 +83,12 @@ class ScheduleWidgetProvider : HomeWidgetProvider() {
                     val endMinutes = item.optInt("endMinutes", 0)
                     val location = item.optString("location", "")
                     val inProgress = isToday && startMinutes <= nowMinutes && nowMinutes < endMinutes
+                    val isUpcomingNext = !inProgress && !markedNext && (!isToday || startMinutes > nowMinutes)
+                    if (isUpcomingNext) markedNext = true
 
                     val timeRange =
                         "${WidgetSupport.formatMinutes(context, startMinutes)} – ${WidgetSupport.formatMinutes(context, endMinutes)}"
                     val metaParts = mutableListOf(timeRange)
-                    if (inProgress) metaParts.add("In progress")
                     if (location.isNotEmpty()) metaParts.add(location)
 
                     WidgetSupport.bindRow(
@@ -93,6 +97,14 @@ class ScheduleWidgetProvider : HomeWidgetProvider() {
                         title = subject,
                         meta = metaParts.joinToString(" · "),
                         metaColor = if (inProgress) accentColor else secondaryColor,
+                        highlighted = inProgress,
+                        badgeText = when {
+                            inProgress -> "NOW"
+                            isUpcomingNext -> "NEXT"
+                            else -> null
+                        },
+                        badgeBackgroundRes = if (inProgress) R.drawable.widget_badge_solid else R.drawable.widget_badge_soft,
+                        badgeTextColor = if (inProgress) onAccentColor else softBadgeFg,
                     )
                 }
                 WidgetSupport.hideRemainingRows(views, rowIds, visibleCount)

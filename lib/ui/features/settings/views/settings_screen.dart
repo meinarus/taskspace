@@ -1,0 +1,644 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../domain/models/app_preferences.dart';
+import '../../../../domain/models/brightspace_account.dart';
+import '../../../../domain/models/planner_task.dart';
+import '../../../../domain/models/task_organization.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/surface_widgets.dart';
+import '../../backup/view_models/backup_providers.dart';
+import '../../backup/views/backup_dialogs.dart';
+import '../../brightspace/view_models/brightspace_providers.dart';
+import '../../organization/view_models/organization_providers.dart';
+import '../../tasks/view_models/task_providers.dart';
+import '../../tasks/views/task_format.dart';
+import '../view_models/settings_providers.dart';
+
+class SettingsScreen extends ConsumerWidget {
+  const SettingsScreen({super.key});
+
+  Future<void> _openBrightspaceUrlDialog(BuildContext context) async {
+    final controller = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final origin = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Brightspace address'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Enter your school’s Brightspace URL to sign in and sync coursework.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const Key('settings-brightspace-url'),
+                controller: controller,
+                autofocus: true,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  labelText: 'Root URL',
+                  hintText: 'https://school.brightspace.com',
+                  prefixIcon: Icon(Icons.link_rounded, size: 19),
+                ),
+                validator: (value) {
+                  try {
+                    brightspaceOrigin(value ?? '');
+                    return null;
+                  } on FormatException catch (error) {
+                    return error.message;
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.pop(
+                  context,
+                  brightspaceOrigin(controller.text).origin,
+                );
+              }
+            },
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (origin == null || !context.mounted) return;
+    final connected = await context.push<bool>(
+      '/brightspace/login',
+      extra: origin,
+    );
+    if (connected == true && context.mounted) {
+      context.push('/brightspace/courses');
+    }
+  }
+
+  Future<void> _showRecurringTasksSheet(
+    BuildContext context,
+    List<PlannerTask> repeating,
+  ) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const BottomSheetHeader(title: 'Recurring tasks'),
+            if (repeating.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                child: Text(
+                  'No repeating tasks yet. Set a repeat rule on any task with a deadline.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  itemCount: repeating.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final task = repeating[index];
+                    return TaskspaceCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      radius: 14,
+                      onTap: () {
+                        Navigator.pop(context);
+                        context.push('/tasks/${task.id}');
+                      },
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.repeat,
+                            size: 18,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  task.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${task.repeat!.label} · ${formatDeadline(context, task.dueAt)}',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right, size: 18),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showFeedback(BuildContext context, BackupFeedback? feedback) {
+    if (feedback == null || !context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(feedback.message)));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
+    final prefs = ref.watch(appPreferencesProvider);
+    final settingsActions = ref.read(settingsActionsProvider.notifier);
+    final catalog =
+        ref.watch(organizationCatalogProvider).asData?.value ??
+        const OrganizationCatalog();
+    final tasks = ref.watch(tasksProvider).asData?.value ?? const [];
+    final repeatingTasks = tasks
+        .where((task) => !task.isCompleted && task.repeat != null)
+        .toList();
+    final brightspaceAccount = ref
+        .watch(brightspaceAccountProvider)
+        .asData
+        ?.value;
+    final brightspaceBusy = ref.watch(brightspaceActionsProvider).isLoading;
+
+    final subjectCount = catalog.ofKind(OrganizationKind.subject).length;
+    final folderCount = catalog.ofKind(OrganizationKind.folder).length;
+    final tagCount = catalog.ofKind(OrganizationKind.label).length;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+              children: [
+                // 1. Brightspace
+                TaskspaceCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: tokens.subtleSurface,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              Icons.school_outlined,
+                              size: 20,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Brightspace',
+                                  style: theme.textTheme.titleMedium,
+                                ),
+                                Text(
+                                  'Coursework sync',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (brightspaceAccount != null)
+                            IconButton(
+                              tooltip: 'Manage Brightspace',
+                              icon: const Icon(Icons.chevron_right),
+                              onPressed: () => context.push('/brightspace'),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: tokens.subtleSurface,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: brightspaceAccount == null
+                                    ? theme.colorScheme.outline
+                                    : brightspaceAccount.needsReconnect
+                                    ? theme.colorScheme.error
+                                    : tokens.successFg,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    brightspaceAccount == null
+                                        ? 'Not connected'
+                                        : brightspaceAccount.needsReconnect
+                                        ? 'Reconnect needed'
+                                        : brightspaceAccount.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleSmall,
+                                  ),
+                                  Text(
+                                    brightspaceAccount == null
+                                        ? 'Connect to import assignments and quizzes'
+                                        : brightspaceAccount.origin,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      if (brightspaceAccount == null)
+                        FilledButton.icon(
+                          onPressed: brightspaceBusy
+                              ? null
+                              : () => _openBrightspaceUrlDialog(context),
+                          icon: const Icon(Icons.login_rounded, size: 18),
+                          label: const Text('Connect Brightspace'),
+                        )
+                      else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: brightspaceBusy
+                                    ? null
+                                    : () => ref
+                                          .read(
+                                            brightspaceActionsProvider.notifier,
+                                          )
+                                          .syncCoursework(),
+                                icon: brightspaceBusy
+                                    ? const SizedBox.square(
+                                        dimension: 15,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.sync_rounded, size: 18),
+                                label: Text(
+                                  brightspaceBusy ? 'Syncing…' : 'Sync now',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            OutlinedButton(
+                              onPressed: () => context.push('/brightspace'),
+                              child: const Text('Manage'),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 2. Appearance
+                TaskspaceCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Appearance', style: theme.textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Choose your display theme',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TaskspaceSegmentedControl<AppThemePreference>(
+                        options: const [
+                          SegmentOption(
+                            value: AppThemePreference.system,
+                            label: 'System',
+                            icon: Icons.brightness_auto_outlined,
+                          ),
+                          SegmentOption(
+                            value: AppThemePreference.light,
+                            label: 'Light',
+                            icon: Icons.light_mode_outlined,
+                          ),
+                          SegmentOption(
+                            value: AppThemePreference.dark,
+                            label: 'Dark',
+                            icon: Icons.dark_mode_outlined,
+                          ),
+                        ],
+                        selected: prefs.themePreference,
+                        onChanged: settingsActions.setThemePreference,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 3. Organization
+                TaskspaceCard(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                        child: Text(
+                          'Organization',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                      _SettingsLinkRow(
+                        icon: Icons.book_outlined,
+                        title: 'Subjects',
+                        count: subjectCount,
+                        onTap: () => context.push(
+                          '/organization',
+                          extra: OrganizationKind.subject,
+                        ),
+                      ),
+                      const Divider(indent: 52, endIndent: 16),
+                      _SettingsLinkRow(
+                        icon: Icons.folder_outlined,
+                        title: 'Folders',
+                        count: folderCount,
+                        onTap: () => context.push(
+                          '/organization',
+                          extra: OrganizationKind.folder,
+                        ),
+                      ),
+                      const Divider(indent: 52, endIndent: 16),
+                      _SettingsLinkRow(
+                        icon: Icons.sell_outlined,
+                        title: 'Tags',
+                        count: tagCount,
+                        onTap: () => context.push(
+                          '/organization',
+                          extra: OrganizationKind.label,
+                        ),
+                      ),
+                      const Divider(indent: 52, endIndent: 16),
+                      _SettingsLinkRow(
+                        icon: Icons.repeat,
+                        title: 'Recurring tasks',
+                        count: repeatingTasks.length,
+                        onTap: () =>
+                            _showRecurringTasksSheet(context, repeatingTasks),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 4. Notifications
+                TaskspaceCard(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                        child: Text(
+                          'Notifications',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                      SwitchListTile(
+                        title: const Text('Task reminders'),
+                        subtitle: const Text('Alerts before task deadlines'),
+                        value: prefs.taskRemindersEnabled,
+                        onChanged: settingsActions.setTaskRemindersEnabled,
+                      ),
+                      const Divider(indent: 16, endIndent: 16),
+                      SwitchListTile(
+                        title: const Text('Class reminders'),
+                        subtitle: const Text('Alerts before scheduled classes'),
+                        value: prefs.classRemindersEnabled,
+                        onChanged: settingsActions.setClassRemindersEnabled,
+                      ),
+                      const Divider(indent: 16, endIndent: 16),
+                      SwitchListTile(
+                        title: const Text('Reconnect alerts'),
+                        subtitle: const Text(
+                          'Notify when a Brightspace session expires',
+                        ),
+                        value: prefs.reconnectNotificationsEnabled,
+                        onChanged:
+                            settingsActions.setReconnectNotificationsEnabled,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 5. Backup & Restore
+                TaskspaceCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Backup & restore',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: tokens.subtleSurface,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.shield_outlined,
+                              size: 18,
+                              color: theme.colorScheme.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Brightspace sign-in details are never included in backups.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final feedback = await showExportBackupDialog(
+                                  context,
+                                );
+                                if (context.mounted) {
+                                  _showFeedback(context, feedback);
+                                }
+                              },
+                              icon: const Icon(
+                                Icons.download_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Export'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final feedback = await showImportBackupDialog(
+                                  context,
+                                );
+                                if (context.mounted) {
+                                  _showFeedback(context, feedback);
+                                }
+                              },
+                              icon: const Icon(Icons.upload_rounded, size: 18),
+                              label: const Text('Import'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Center(
+                  child: Text(
+                    'Taskspace v0.1.0',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsLinkRow extends StatelessWidget {
+  const _SettingsLinkRow({
+    required this.icon,
+    required this.title,
+    required this.count,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
+    return ListTile(
+      leading: Icon(icon, size: 20, color: theme.colorScheme.primary),
+      title: Text(title, style: theme.textTheme.bodyLarge),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: tokens.subtleSurface,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Icon(
+            Icons.chevron_right,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ],
+      ),
+      onTap: onTap,
+    );
+  }
+}
