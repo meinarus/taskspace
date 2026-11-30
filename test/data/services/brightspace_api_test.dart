@@ -411,6 +411,7 @@ void main() {
       '1.82',
       testCredentials,
       const [BrightspaceCourse(id: '101', name: 'Software Engineering')],
+      userId: '42',
     );
 
     expect(result.partialCourseIds, isEmpty);
@@ -466,6 +467,7 @@ void main() {
           BrightspaceCourse(id: '101', name: 'Course 101'),
           BrightspaceCourse(id: '102', name: 'Course 102'),
         ],
+        userId: '42',
       );
 
       expect(result.partialCourseIds, {'101'});
@@ -475,6 +477,355 @@ void main() {
       ]);
     },
   );
+
+  test('Reads confirmed submissions and only the connected student’s finished attempts', () async {
+    const completed = '2026-11-25T11:30:00Z';
+    const coursePath = '/d2l/api/le/1.82/101';
+    final adapter = FixtureAdapter((request) {
+      switch (request.uri.path) {
+        case '$coursePath/dropbox/folders/':
+          return json([
+            {'Id': 11, 'Name': 'Submitted lab', 'CompletionType': '0'},
+            {'Id': 12, 'Name': 'Pending lab', 'SubmissionType': '1'},
+            {'Id': 13, 'Name': 'In-person lab', 'CompletionType': '2'},
+          ]);
+        case '$coursePath/dropbox/folders/11/submissions/mysubmissions/':
+          return json([
+            {
+              'Submissions': [
+                {'SubmissionDate': completed},
+              ],
+            },
+          ]);
+        case '$coursePath/dropbox/folders/12/submissions/mysubmissions/':
+          return json([
+            {
+              'Submissions': [
+                {'SubmissionDate': null},
+              ],
+            },
+          ]);
+        case '$coursePath/quizzes/':
+          return json({
+            'Objects': [
+              {'QuizId': 21, 'Name': 'Finished quiz'},
+              {'QuizId': 22, 'Name': 'Open quiz'},
+              {'QuizId': 23, 'Name': 'Quiz with restricted attempts'},
+            ],
+            'Next': null,
+          });
+        case '$coursePath/quizzes/21/attempts/':
+          if (request.queryParameters['bookmark'] == 'page2') {
+            return json({
+              'Objects': [
+                {'QuizId': 21, 'UserId': 42, 'Completed': completed},
+              ],
+              'Next': null,
+            });
+          }
+          return json({
+            'Objects': [
+              {'QuizId': 21, 'UserId': 42, 'Completed': null},
+            ],
+            'Next': '?bookmark=page2&userId=99',
+          });
+        case '$coursePath/quizzes/22/attempts/':
+          return json({
+            'Objects': [
+              {'QuizId': 22, 'UserId': 42, 'Completed': null},
+              {'QuizId': 22, 'UserId': 99, 'Completed': completed},
+            ],
+            'Next': null,
+          });
+        case '$coursePath/quizzes/23/attempts/':
+        case '/d2l/lms/quizzing/user/quiz_submissions.d2l':
+          return ResponseBody.fromString('{}', 403);
+        default:
+          throw StateError('Unexpected request to ${request.uri.path}');
+      }
+    });
+    final api = BrightspaceApi(client: Dio()..httpClientAdapter = adapter);
+    addTearDown(api.close);
+
+    final result = await api.loadCoursework(
+      'https://school.example',
+      '1.82',
+      testCredentials,
+      const [BrightspaceCourse(id: '101', name: 'Software Engineering')],
+      userId: '42',
+    );
+
+    final completedAt = DateTime.parse(completed).toLocal();
+    expect(
+      {for (final item in result.items) item.itemId: item.completedAt},
+      {
+        '11': completedAt,
+        '12': null,
+        '13': null,
+        '21': completedAt,
+        '22': null,
+        '23': null,
+      },
+    );
+    expect(result.partialCourseIds, isEmpty);
+    expect(result.completionUnavailableCourseIds, {'101'});
+    final attemptRequests = adapter.requests.where(
+      (request) => request.uri.path.endsWith('/attempts/'),
+    );
+    expect(
+      attemptRequests.map((request) => request.queryParameters['userId']),
+      ['42', '42', '42', '42'],
+    );
+    expect(
+      adapter.requests.any(
+        (request) => request.uri.path.contains('/folders/13/'),
+      ),
+      isFalse,
+    );
+  });
+
+  test(
+    'Checks the learner’s matching submission history when the API is denied',
+    () async {
+      const coursePath = '/d2l/api/le/1.82/101';
+      const listPath = '/d2l/lms/dropbox/user/folders_list.d2l';
+      const historyPath = '/d2l/lms/dropbox/user/folders_history.d2l';
+      ResponseBody page(String markup) => ResponseBody.fromString(
+        markup,
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+        },
+      );
+      String historyRow(String url, String count) =>
+          '<tr><td class="d_gt"><a href="$url">$count</a></td></tr>';
+
+      final adapter = FixtureAdapter((request) {
+        switch (request.uri.path) {
+          case '$coursePath/dropbox/folders/':
+            return json([
+              for (var id = 11; id <= 16; id++)
+                {'Id': id, 'Name': 'Lab $id', 'CompletionType': 0},
+            ]);
+          case '$coursePath/dropbox/folders/16/submissions/mysubmissions/':
+            return json(<Object>[]);
+          case '$coursePath/quizzes/':
+            return json({'Objects': <Object>[], 'Next': null});
+          case listPath:
+            return page('''
+            <table>
+              ${historyRow('$historyPath?db=11&amp;grpid=0&amp;isprv=0&amp;bp=0&amp;ou=101', '2 Submissions, 2 Files')}
+              ${historyRow('$historyPath?db=12&amp;grpid=9&amp;isprv=0&amp;ou=101', '1 Submission')}
+              ${historyRow('$historyPath?db=13&amp;grpid=0&amp;isprv=0&amp;ou=101', '1 Submission')}
+              ${historyRow('https://other.example$historyPath?db=14&amp;grpid=0&amp;isprv=0&amp;ou=101', '1 Submission')}
+              ${historyRow('$historyPath?db=15&amp;grpid=0&amp;isprv=0&amp;ou=999', '1 Submission')}
+              ${historyRow('$historyPath?db=16&amp;grpid=0&amp;isprv=0&amp;ou=101', '1 Submission')}
+            </table>
+          ''');
+          case historyPath:
+            final id = request.uri.queryParameters['db'];
+            if (id == '11' || id == '12') {
+              return page('''
+              <table>
+                <tr>
+                  <td class="d_gn d_gt"><label>12345</label></td>
+                  <td class="d_gt">
+                    ${id == '11' ? '<span class="dfl"><a href="/d2l/common/viewFile.d2lfile/Database/54321/Lab.pdf?ou=101">Lab.pdf</a></span>' : 'Text submission'}
+                  </td>
+                  <td class="d_gn d_gt"><label>Oct 1, 2026 10:19 PM</label><br></td>
+                </tr>
+              </table>
+            ''');
+            }
+            if (id == '13') {
+              return page('''
+              <table>
+                <tr><th>Submission ID</th><th>Submission</th><th>Date Submitted</th></tr>
+                <tr><td colspan="3">No submissions</td></tr>
+              </table>
+            ''');
+            }
+            throw StateError('Unexpected history lookup');
+          default:
+            if (request.uri.path.endsWith('/submissions/mysubmissions/')) {
+              return ResponseBody.fromString('{}', 403);
+            }
+            throw StateError('Unexpected request to ${request.uri.path}');
+        }
+      });
+      final api = BrightspaceApi(client: Dio()..httpClientAdapter = adapter);
+      addTearDown(api.close);
+
+      final before = DateTime.now();
+      final result = await api.loadCoursework(
+        'https://school.example',
+        '1.82',
+        testCredentials,
+        const [BrightspaceCourse(id: '101', name: 'Software Engineering')],
+        userId: '42',
+      );
+      final after = DateTime.now();
+      final dates = {
+        for (final item in result.items) item.itemId: item.completedAt,
+      };
+      for (final id in ['11', '12']) {
+        final completedAt = dates[id]!;
+        expect(completedAt.isBefore(before), isFalse);
+        expect(completedAt.isAfter(after), isFalse);
+      }
+      for (final id in ['13', '14', '15', '16']) {
+        expect(
+          dates[id],
+          isNull,
+          reason: 'Lab $id has no confirmed submission',
+        );
+      }
+      expect(result.completionUnavailableCourseIds, {'101'});
+      expect(
+        adapter.requests.where((request) => request.uri.path == listPath),
+        hasLength(1),
+      );
+      final historyRequests = adapter.requests.where(
+        (request) => request.uri.path == historyPath,
+      );
+      expect(
+        historyRequests.map((request) => request.uri.queryParameters['db']),
+        ['11', '12', '13'],
+      );
+      expect(
+        historyRequests.map((request) => request.uri.queryParameters['grpid']),
+        ['0', '9', '0'],
+      );
+      for (final request in historyRequests) {
+        expect(request.uri.origin, 'https://school.example');
+        expect(request.followRedirects, isFalse);
+      }
+    },
+  );
+
+  test('Confirms matching quiz submission links after the attempts API denies access', () async {
+    const root = '/d2l/api/le/1.82';
+    const submissions = '/d2l/lms/quizzing/user/quiz_submissions.d2l';
+    const attempt = '/d2l/lms/quizzing/user/quiz_submissions_attempt.d2l';
+    String attemptLink(String url, String query) =>
+        '<tr><td><a href="$url?$query">Attempt</a></td><td></td></tr>';
+    final adapter = FixtureAdapter((request) {
+      final uri = request.uri;
+      switch (uri.path) {
+        case '$root/101/dropbox/folders/':
+        case '$root/102/dropbox/folders/':
+          return json(<Object>[]);
+        case '$root/101/quizzes/':
+          return json([
+            for (var id = 21; id <= 25; id++)
+              {'QuizId': id, 'Name': 'Quiz $id'},
+          ]);
+        case '$root/102/quizzes/':
+          return json([
+            {'QuizId': 31, 'Name': 'Quiz 31'},
+          ]);
+        case '$root/101/quizzes/21/attempts/':
+          return ResponseBody.fromString(
+            '{"detail":"Not authorized for [ orgUnitId: 101, securityVariableName: Quizzing.GradeAttempts ]"}',
+            403,
+          );
+        case '$root/102/quizzes/31/attempts/':
+          return json({
+            'Objects': [
+              {'QuizId': 31, 'UserId': 42, 'Completed': '2026-11-25T11:30:00Z'},
+            ],
+            'Next': null,
+          });
+        case submissions:
+          final id = uri.queryParameters['qi'];
+          if (id == '25') return ResponseBody.fromString('', 302);
+          final rows = switch (id) {
+            '21' || '22' => attemptLink(
+              attempt,
+              'isprv=&amp;qi=$id&amp;ai=221&amp;ou=101&amp;fromSubmissionsList=1',
+            ),
+            '23' =>
+              attemptLink(
+                    'https://other.example$attempt',
+                    'qi=23&amp;ai=100&amp;ou=101&amp;fromSubmissionsList=1',
+                  ) +
+                  attemptLink(
+                    attempt,
+                    'qi=99&amp;ai=101&amp;ou=101&amp;fromSubmissionsList=1',
+                  ) +
+                  attemptLink(
+                    attempt,
+                    'qi=23&amp;ai=102&amp;ou=999&amp;fromSubmissionsList=1',
+                  ) +
+                  attemptLink(
+                    attempt,
+                    'qi=23&amp;ai=0&amp;ou=101&amp;fromSubmissionsList=1',
+                  ) +
+                  attemptLink(attempt, 'qi=23&amp;ai=103&amp;ou=101'),
+            '24' => '<tr><td>Attempt 1</td></tr>',
+            _ => throw StateError('Unexpected quiz submissions page'),
+          };
+          return ResponseBody.fromString(
+            '<table>$rows</table>',
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+            },
+          );
+        default:
+          throw StateError('Unexpected request to ${uri.path}');
+      }
+    });
+    final api = BrightspaceApi(client: Dio()..httpClientAdapter = adapter);
+    addTearDown(api.close);
+
+    final before = DateTime.now();
+    final result = await api.loadCoursework(
+      'https://school.example',
+      '1.82',
+      testCredentials,
+      const [
+        BrightspaceCourse(id: '101', name: 'Course 101'),
+        BrightspaceCourse(id: '102', name: 'Course 102'),
+      ],
+      userId: '42',
+    );
+    final after = DateTime.now();
+    final dates = {
+      for (final item in result.items) item.itemId: item.completedAt,
+    };
+    for (final id in ['21', '22']) {
+      final completed = dates[id]!;
+      expect(completed.isBefore(before), isFalse);
+      expect(completed.isAfter(after), isFalse);
+    }
+    for (final id in ['23', '24', '25']) {
+      expect(dates[id], isNull);
+    }
+    expect(dates['31'], DateTime.utc(2026, 11, 25, 11, 30).toLocal());
+    expect(result.completionUnavailableCourseIds, {'101'});
+    expect(
+      adapter.requests
+          .map((request) => request.uri.path)
+          .where((path) => path.endsWith('/attempts/')),
+      ['$root/101/quizzes/21/attempts/', '$root/102/quizzes/31/attempts/'],
+    );
+    expect(
+      adapter.requests.any((request) => request.uri.path == attempt),
+      isFalse,
+    );
+    final submissionRequests = adapter.requests.where(
+      (request) => request.uri.path == submissions,
+    );
+    expect(
+      submissionRequests.map((request) => request.uri.queryParameters['qi']),
+      ['21', '22', '23', '24', '25'],
+    );
+    for (final request in submissionRequests) {
+      expect(request.uri.queryParameters['ou'], '101');
+      expect(request.followRedirects, isFalse);
+    }
+  });
 
   test('Rejects cross-origin quiz pagination links and expiry', () async {
     final crossOriginApi = BrightspaceApi(
@@ -496,6 +847,7 @@ void main() {
         '1.82',
         testCredentials,
         const [BrightspaceCourse(id: '101', name: 'Course 101')],
+        userId: '42',
       ),
       throwsA(failure(BrightspaceFailure.invalidResponse)),
     );
@@ -519,6 +871,7 @@ void main() {
         '1.82',
         testCredentials,
         const [BrightspaceCourse(id: '101', name: 'Course 101')],
+        userId: '42',
       ),
       throwsA(failure(BrightspaceFailure.expired)),
     );

@@ -293,7 +293,10 @@ void main() {
       ],
       firstSync,
     );
-    expect(firstCounts, (imported: 2, updated: 0, unchanged: 0));
+    expect(
+      (firstCounts.imported, firstCounts.updated, firstCounts.unchanged),
+      (2, 0, 0),
+    );
 
     var tasks = await repository.watchTasks().first;
     expect(tasks, hasLength(2));
@@ -341,7 +344,11 @@ void main() {
       ],
       secondSync,
     );
-    expect(secondCounts, (imported: 0, updated: 1, unchanged: 1));
+    expect(
+      (secondCounts.imported, secondCounts.updated, secondCounts.unchanged),
+      (0, 1, 1),
+    );
+    expect(secondCounts.completedTaskIds, isEmpty);
 
     tasks = await repository.watchTasks().first;
     expect(tasks, hasLength(2));
@@ -356,6 +363,76 @@ void main() {
     expect(updatedLab.labelIds, [label]);
     expect(updatedLab.brightspaceSyncedAt, secondSync);
   });
+
+  test(
+    'Brightspace completion updates the same task and preserves local notes',
+    () async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final repository = DriftTaskRepository(database);
+      const origin = 'https://school.example';
+      final submittedAt = DateTime(2026, 11, 21, 10);
+      final syncedAt = DateTime(2026, 11, 21, 12);
+
+      BrightspaceCourseworkItem item(
+        String id, {
+        DateTime? completedAt,
+        String notes = 'Instructions',
+      }) => BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering',
+        itemId: id,
+        kind: BrightspaceItemKind.assignment,
+        title: 'Lab $id',
+        notes: notes,
+        completedAt: completedAt,
+      );
+
+      await repository.syncBrightspaceCoursework(origin, [item('1')], syncedAt);
+      final original = (await repository.watchTasks().first).single;
+      await repository.updateTask(
+        original.id,
+        TaskDraft(
+          title: original.title,
+          notes: 'My own notes',
+          priority: TaskPriority.high,
+          subjectId: original.subjectId,
+        ),
+      );
+
+      final confirmed = item(
+        '1',
+        completedAt: submittedAt,
+        notes: 'Revised instructions',
+      );
+      final alreadyDone = item('2', completedAt: submittedAt);
+      final counts = await repository.syncBrightspaceCoursework(origin, [
+        confirmed,
+        alreadyDone,
+      ], syncedAt);
+      expect(counts.imported, 1);
+      expect(counts.updated, 1);
+      expect(counts.completedTaskIds, [original.id]);
+      final updated = (await repository.getTask(original.id))!;
+      expect(updated.isCompleted, isTrue);
+      expect(updated.completedAt, submittedAt);
+      expect(updated.notes, 'My own notes');
+      expect(updated.priority, TaskPriority.high);
+      final imported = (await repository.watchTasks().first).singleWhere(
+        (task) => task.id != original.id,
+      );
+      expect(imported.isCompleted, isTrue);
+      expect(imported.completedAt, submittedAt);
+
+      final repeated = await repository.syncBrightspaceCoursework(origin, [
+        confirmed,
+        item('2'),
+      ], syncedAt.add(const Duration(hours: 1)));
+      expect(repeated.unchanged, 2);
+      expect(repeated.completedTaskIds, isEmpty);
+      expect((await repository.getTask(imported.id))!.completedAt, submittedAt);
+    },
+  );
 
   test(
     'Migrates version 2 without losing tasks or organization data',
@@ -413,7 +490,7 @@ void main() {
         ],
         DateTime(2026, 11, 21),
       );
-      expect(counts, (imported: 1, updated: 0, unchanged: 0));
+      expect((counts.imported, counts.updated, counts.unchanged), (1, 0, 0));
       expect(await repository.watchTasks().first, hasLength(2));
     },
   );

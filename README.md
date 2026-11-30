@@ -78,7 +78,9 @@ The **Select all** checkbox applies to courses matching the current tab and sear
 
 Taskspace saves the session securely on the device. It does not store your school password. If Brightspace expires the session, use **Reconnect Brightspace** to sign in again. Your course choices stay saved, and you can still manage the saved selection offline.
 
-Tap **Sync coursework** anytime or leave **Auto-sync coursework** enabled after selecting at least one course to import active assignments and quizzes as tasks linked to a matching subject. When auto-sync is enabled, Taskspace syncs automatically after saving courses, when opening or resuming the app (throttled to every 15 minutes), and periodically in the background on Android when connected. Subsequent syncs update changed titles, instructions, and deadlines on existing imported tasks without duplicating them, while preserving your local completion status, priority, folder, and labels.
+Tap **Sync coursework** anytime or leave **Auto-sync coursework** enabled after selecting at least one course to import active assignments and quizzes as tasks linked to a matching subject. When auto-sync is enabled, Taskspace syncs automatically after saving courses, when opening or resuming the app (throttled to every 15 minutes), and periodically in the background on Android when connected. Later syncs update the same tasks when coursework changes. Taskspace keeps any notes you've edited, along with your priority, folder, and labels.
+
+When Brightspace confirms an assignment submission or a finished quiz attempt, Taskspace marks the task complete. If Brightspace can't confirm completion, the task keeps its current status. Changes you make in Taskspace stay in Taskspace.
 
 Disconnecting removes the saved connection and course choices from Taskspace. It keeps your tasks and does not sign you out on other devices. Android automatic backup and device transfer are disabled to keep the saved session on this device.
 

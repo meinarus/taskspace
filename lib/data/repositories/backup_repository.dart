@@ -94,6 +94,7 @@ class DriftBackupRepository implements BackupRepository {
               brightspaceItemKind: row.brightspaceItemKind,
               brightspaceItemId: row.brightspaceItemId,
               brightspaceSyncedAt: row.brightspaceSyncedAt,
+              brightspaceSourceNotes: row.brightspaceSourceNotes,
             ),
         ],
         schedules: [
@@ -173,6 +174,7 @@ class DriftBackupRepository implements BackupRepository {
                 brightspaceItemKind: Value(task.brightspaceItemKind),
                 brightspaceItemId: Value(task.brightspaceItemId),
                 brightspaceSyncedAt: Value(task.brightspaceSyncedAt),
+                brightspaceSourceNotes: Value(task.brightspaceSourceNotes),
               ),
           ]);
         });

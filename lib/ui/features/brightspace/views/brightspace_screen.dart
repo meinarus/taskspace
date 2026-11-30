@@ -240,6 +240,12 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
             'Some coursework tools were unavailable for ${syncSummary.partialCourseCount} ${syncSummary.partialCourseCount == 1 ? 'course' : 'courses'}.',
           ),
         ],
+        if (syncSummary.completionUnavailableCourseCount > 0) ...[
+          const SizedBox(height: 4),
+          const Text(
+            'Could not check completion for some coursework. Those tasks kept their status.',
+          ),
+        ],
       ],
       const SizedBox(height: 16),
       SwitchListTile(

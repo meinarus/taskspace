@@ -9,6 +9,7 @@ import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 
 import '../../../support/brightspace_fakes.dart';
+import '../../../support/fake_reminder_scheduler.dart';
 import '../../../support/memory_organization_repository.dart';
 import '../../../support/memory_task_repository.dart';
 
@@ -20,6 +21,7 @@ void main() {
   late FakeBrightspaceSyncScheduler scheduler;
   late MemoryTaskRepository tasks;
   late MemoryOrganizationRepository organization;
+  late FakeReminderScheduler reminders;
 
   setUp(() {
     storage = MemoryBrightspaceStorage();
@@ -29,6 +31,7 @@ void main() {
     scheduler = FakeBrightspaceSyncScheduler();
     tasks = MemoryTaskRepository();
     organization = MemoryOrganizationRepository();
+    reminders = FakeReminderScheduler();
   });
   tearDown(() async {
     api.close();
@@ -65,6 +68,7 @@ void main() {
           brightspaceRepositoryProvider.overrideWithValue(repository),
           brightspaceBrowserSessionProvider.overrideWithValue(browser),
           brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
+          reminderSchedulerProvider.overrideWithValue(reminders),
         ],
         child: largeText
             ? const MediaQuery(
@@ -536,6 +540,48 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Submit APK and README.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Sync completes the existing Brightspace task and cancels its reminder',
+    (tester) async {
+      await connect();
+      await repository.setAutoSyncEnabled(false);
+      await repository.saveSelection({'101'});
+      BrightspaceCourseworkItem quiz(DateTime? completedAt) =>
+          BrightspaceCourseworkItem(
+            courseId: '101',
+            courseName: 'Software Engineering 2',
+            itemId: '21',
+            kind: BrightspaceItemKind.quiz,
+            title: 'Architecture Quiz',
+            completedAt: completedAt,
+          );
+      api.courseworkItems = [quiz(null)];
+      await launch(tester);
+      await tap(tester, find.text('Sync coursework'));
+      final task = tasks.records.values.single;
+      expect(task.isCompleted, isFalse);
+
+      final completedAt = DateTime(2026, 11, 25, 10);
+      api.courseworkItems = [quiz(completedAt)];
+      await tap(tester, find.text('Sync coursework'));
+      expect(find.text('Sync complete: updated 1 task.'), findsOneWidget);
+      expect(tasks.records.keys, [task.id]);
+      expect(tasks.records[task.id]?.completedAt, completedAt);
+      expect(reminders.cancelledTaskIds, [task.id]);
+
+      api.courseworkItems = [quiz(null)];
+      api.completionUnavailableCourseIds = {'101'};
+      await tap(tester, find.text('Sync coursework'));
+      expect(
+        find.text(
+          'Could not check completion for some coursework. Those tasks kept their status.',
+        ),
+        findsOneWidget,
+      );
+      expect(tasks.records[task.id]?.isCompleted, isTrue);
     },
   );
 

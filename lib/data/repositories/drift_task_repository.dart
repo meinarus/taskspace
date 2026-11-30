@@ -179,8 +179,7 @@ class DriftTaskRepository implements TaskRepository {
   );
 
   @override
-  Future<({int imported, int updated, int unchanged})>
-  syncBrightspaceCoursework(
+  Future<BrightspaceCourseworkChanges> syncBrightspaceCoursework(
     String origin,
     List<BrightspaceCourseworkItem> items,
     DateTime syncedAt,
@@ -209,6 +208,7 @@ class DriftTaskRepository implements TaskRepository {
       };
 
       final seenKeys = <(String, BrightspaceItemKind, String)>{};
+      final completedTaskIds = <int>[];
       var imported = 0;
       var updated = 0;
       var unchanged = 0;
@@ -233,6 +233,7 @@ class DriftTaskRepository implements TaskRepository {
 
         final notes = item.notes.trim();
         final dueAt = item.dueAt?.toLocal();
+        final completedAt = item.completedAt?.toLocal();
         final existing = existingByKey[key];
         if (existing == null) {
           await _database
@@ -243,36 +244,52 @@ class DriftTaskRepository implements TaskRepository {
                   notes: Value(notes),
                   dueAt: Value(dueAt),
                   priority: TaskPriority.medium,
+                  isCompleted: Value(completedAt != null),
                   createdAt: syncedAt,
                   updatedAt: syncedAt,
+                  completedAt: Value(completedAt),
                   subjectId: Value(courseSubjectId),
                   brightspaceOrigin: Value(origin),
                   brightspaceCourseId: Value(item.courseId),
                   brightspaceItemKind: Value(item.kind),
                   brightspaceItemId: Value(item.itemId),
                   brightspaceSyncedAt: Value(syncedAt),
+                  brightspaceSourceNotes: Value(notes),
                 ),
               );
           imported++;
         } else {
           final nextSubjectId = existing.subjectId ?? courseSubjectId;
+          final nextNotes = existing.notes == existing.brightspaceSourceNotes
+              ? notes
+              : existing.notes;
+          final newlyCompleted = !existing.isCompleted && completedAt != null;
           final changed =
               existing.title != title ||
-              existing.notes != notes ||
+              existing.notes != nextNotes ||
               existing.dueAt != dueAt ||
-              existing.subjectId != nextSubjectId;
+              existing.subjectId != nextSubjectId ||
+              newlyCompleted;
           await (_database.update(
             _database.tasks,
           )..where((task) => task.id.equals(existing.id))).write(
             TasksCompanion(
               title: Value(title),
-              notes: Value(notes),
+              notes: Value(nextNotes),
               dueAt: Value(dueAt),
               subjectId: Value(nextSubjectId),
+              isCompleted: newlyCompleted
+                  ? const Value(true)
+                  : const Value.absent(),
+              completedAt: newlyCompleted
+                  ? Value(completedAt)
+                  : const Value.absent(),
               updatedAt: Value(changed ? syncedAt : existing.updatedAt),
               brightspaceSyncedAt: Value(syncedAt),
+              brightspaceSourceNotes: Value(notes),
             ),
           );
+          if (newlyCompleted) completedTaskIds.add(existing.id);
           if (changed) {
             updated++;
           } else {
@@ -281,7 +298,12 @@ class DriftTaskRepository implements TaskRepository {
         }
       }
 
-      return (imported: imported, updated: updated, unchanged: unchanged);
+      return (
+        imported: imported,
+        updated: updated,
+        unchanged: unchanged,
+        completedTaskIds: List<int>.unmodifiable(completedTaskIds),
+      );
     });
   }
 
