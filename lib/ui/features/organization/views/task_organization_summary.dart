@@ -31,9 +31,9 @@ class TaskOrganizationSummary extends ConsumerWidget {
               Text('Folder', style: Theme.of(context).textTheme.labelLarge),
               Text(folder ?? 'No folder'),
               const SizedBox(height: 16),
-              Text('Labels', style: Theme.of(context).textTheme.labelLarge),
+              Text('Tags', style: Theme.of(context).textTheme.labelLarge),
               const SizedBox(height: 4),
-              if (labels.isEmpty) const Text('No labels'),
+              if (labels.isEmpty) const Text('No tags'),
               Wrap(
                 spacing: 8,
                 runSpacing: 4,

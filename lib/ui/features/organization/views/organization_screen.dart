@@ -6,28 +6,35 @@ import '../../../../domain/models/task_organization.dart';
 import '../view_models/organization_providers.dart';
 
 class OrganizationScreen extends StatelessWidget {
-  const OrganizationScreen({super.key});
+  const OrganizationScreen({this.initialKind, super.key});
+
+  final OrganizationKind? initialKind;
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: OrganizationKind.values.length,
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Organize tasks'),
-        bottom: TabBar(
-          isScrollable: true,
-          tabs: OrganizationKind.values
-              .map((kind) => Tab(text: kind.heading))
+  Widget build(BuildContext context) {
+    final initialIndex = initialKind == null
+        ? 0
+        : OrganizationKind.values.indexOf(initialKind!);
+    return DefaultTabController(
+      length: OrganizationKind.values.length,
+      initialIndex: initialIndex,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Organization'),
+          bottom: TabBar(
+            tabs: OrganizationKind.values
+                .map((kind) => Tab(text: kind.heading))
+                .toList(),
+          ),
+        ),
+        body: TabBarView(
+          children: OrganizationKind.values
+              .map((kind) => _GroupList(kind: kind))
               .toList(),
         ),
       ),
-      body: TabBarView(
-        children: OrganizationKind.values
-            .map((kind) => _GroupList(kind: kind))
-            .toList(),
-      ),
-    ),
-  );
+    );
+  }
 }
 
 class _GroupList extends ConsumerWidget {
