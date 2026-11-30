@@ -133,16 +133,28 @@ class PlannerSnapshot {
     final grouped = <DateTime, List<PlannerTask>>{};
     for (final task in tasks) {
       final dueAt = task.dueAt;
-      if (dueAt == null) continue;
-      (grouped[normalizeDate(dueAt)] ??= []).add(task);
+      final doAt = task.doAt;
+      final dates = <DateTime>{};
+      if (dueAt != null) dates.add(normalizeDate(dueAt));
+      if (doAt != null) dates.add(normalizeDate(doAt));
+      for (final day in dates) {
+        (grouped[day] ??= []).add(task);
+      }
     }
-    for (final list in grouped.values) {
-      list.sort((a, b) {
+    for (final entry in grouped.entries) {
+      final day = entry.key;
+      entry.value.sort((a, b) {
         if (a.isCompleted != b.isCompleted) {
           return a.isCompleted ? 1 : -1;
         }
-        final due = a.dueAt!.compareTo(b.dueAt!);
-        if (due != 0) return due;
+        final aDate = (a.dueAt != null && normalizeDate(a.dueAt!) == day)
+            ? a.dueAt!
+            : (a.doAt ?? a.dueAt!);
+        final bDate = (b.dueAt != null && normalizeDate(b.dueAt!) == day)
+            ? b.dueAt!
+            : (b.doAt ?? b.dueAt!);
+        final cmp = aDate.compareTo(bDate);
+        if (cmp != 0) return cmp;
         final priority = b.priority.index.compareTo(a.priority.index);
         if (priority != 0) return priority;
         return a.id.compareTo(b.id);
