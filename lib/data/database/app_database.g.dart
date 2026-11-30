@@ -428,6 +428,15 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _doAtMeta = const VerificationMeta('doAt');
+  @override
+  late final GeneratedColumn<DateTime> doAt = GeneratedColumn<DateTime>(
+    'do_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   late final GeneratedColumnWithTypeConverter<TaskPriority, int> priority =
       GeneratedColumn<int>(
@@ -618,6 +627,7 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
     title,
     notes,
     dueAt,
+    doAt,
     priority,
     isCompleted,
     createdAt,
@@ -668,6 +678,12 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
       context.handle(
         _dueAtMeta,
         dueAt.isAcceptableOrUnknown(data['due_at']!, _dueAtMeta),
+      );
+    }
+    if (data.containsKey('do_at')) {
+      context.handle(
+        _doAtMeta,
+        doAt.isAcceptableOrUnknown(data['do_at']!, _doAtMeta),
       );
     }
     if (data.containsKey('is_completed')) {
@@ -801,6 +817,10 @@ class $TasksTable extends Tasks with TableInfo<$TasksTable, TaskRecord> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}due_at'],
       ),
+      doAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}do_at'],
+      ),
       priority: $TasksTable.$converterpriority.fromSql(
         attachedDatabase.typeMapping.read(
           DriftSqlType.int,
@@ -900,6 +920,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
   final String title;
   final String notes;
   final DateTime? dueAt;
+  final DateTime? doAt;
   final TaskPriority priority;
   final bool isCompleted;
   final DateTime createdAt;
@@ -921,6 +942,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     required this.title,
     required this.notes,
     this.dueAt,
+    this.doAt,
     required this.priority,
     required this.isCompleted,
     required this.createdAt,
@@ -946,6 +968,9 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     map['notes'] = Variable<String>(notes);
     if (!nullToAbsent || dueAt != null) {
       map['due_at'] = Variable<DateTime>(dueAt);
+    }
+    if (!nullToAbsent || doAt != null) {
+      map['do_at'] = Variable<DateTime>(doAt);
     }
     {
       map['priority'] = Variable<int>(
@@ -1008,6 +1033,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       dueAt: dueAt == null && nullToAbsent
           ? const Value.absent()
           : Value(dueAt),
+      doAt: doAt == null && nullToAbsent ? const Value.absent() : Value(doAt),
       priority: Value(priority),
       isCompleted: Value(isCompleted),
       createdAt: Value(createdAt),
@@ -1061,6 +1087,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       title: serializer.fromJson<String>(json['title']),
       notes: serializer.fromJson<String>(json['notes']),
       dueAt: serializer.fromJson<DateTime?>(json['dueAt']),
+      doAt: serializer.fromJson<DateTime?>(json['doAt']),
       priority: $TasksTable.$converterpriority.fromJson(
         serializer.fromJson<int>(json['priority']),
       ),
@@ -1105,6 +1132,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       'title': serializer.toJson<String>(title),
       'notes': serializer.toJson<String>(notes),
       'dueAt': serializer.toJson<DateTime?>(dueAt),
+      'doAt': serializer.toJson<DateTime?>(doAt),
       'priority': serializer.toJson<int>(
         $TasksTable.$converterpriority.toJson(priority),
       ),
@@ -1137,6 +1165,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     String? title,
     String? notes,
     Value<DateTime?> dueAt = const Value.absent(),
+    Value<DateTime?> doAt = const Value.absent(),
     TaskPriority? priority,
     bool? isCompleted,
     DateTime? createdAt,
@@ -1158,6 +1187,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     title: title ?? this.title,
     notes: notes ?? this.notes,
     dueAt: dueAt.present ? dueAt.value : this.dueAt,
+    doAt: doAt.present ? doAt.value : this.doAt,
     priority: priority ?? this.priority,
     isCompleted: isCompleted ?? this.isCompleted,
     createdAt: createdAt ?? this.createdAt,
@@ -1195,6 +1225,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
       title: data.title.present ? data.title.value : this.title,
       notes: data.notes.present ? data.notes.value : this.notes,
       dueAt: data.dueAt.present ? data.dueAt.value : this.dueAt,
+      doAt: data.doAt.present ? data.doAt.value : this.doAt,
       priority: data.priority.present ? data.priority.value : this.priority,
       isCompleted: data.isCompleted.present
           ? data.isCompleted.value
@@ -1239,6 +1270,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
           ..write('title: $title, ')
           ..write('notes: $notes, ')
           ..write('dueAt: $dueAt, ')
+          ..write('doAt: $doAt, ')
           ..write('priority: $priority, ')
           ..write('isCompleted: $isCompleted, ')
           ..write('createdAt: $createdAt, ')
@@ -1260,11 +1292,12 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     title,
     notes,
     dueAt,
+    doAt,
     priority,
     isCompleted,
     createdAt,
@@ -1281,7 +1314,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
     brightspaceItemId,
     brightspaceSyncedAt,
     brightspaceSourceNotes,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1290,6 +1323,7 @@ class TaskRecord extends DataClass implements Insertable<TaskRecord> {
           other.title == this.title &&
           other.notes == this.notes &&
           other.dueAt == this.dueAt &&
+          other.doAt == this.doAt &&
           other.priority == this.priority &&
           other.isCompleted == this.isCompleted &&
           other.createdAt == this.createdAt &&
@@ -1313,6 +1347,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
   final Value<String> title;
   final Value<String> notes;
   final Value<DateTime?> dueAt;
+  final Value<DateTime?> doAt;
   final Value<TaskPriority> priority;
   final Value<bool> isCompleted;
   final Value<DateTime> createdAt;
@@ -1334,6 +1369,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     this.title = const Value.absent(),
     this.notes = const Value.absent(),
     this.dueAt = const Value.absent(),
+    this.doAt = const Value.absent(),
     this.priority = const Value.absent(),
     this.isCompleted = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -1356,6 +1392,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     required String title,
     this.notes = const Value.absent(),
     this.dueAt = const Value.absent(),
+    this.doAt = const Value.absent(),
     required TaskPriority priority,
     this.isCompleted = const Value.absent(),
     required DateTime createdAt,
@@ -1381,6 +1418,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     Expression<String>? title,
     Expression<String>? notes,
     Expression<DateTime>? dueAt,
+    Expression<DateTime>? doAt,
     Expression<int>? priority,
     Expression<bool>? isCompleted,
     Expression<DateTime>? createdAt,
@@ -1403,6 +1441,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
       if (title != null) 'title': title,
       if (notes != null) 'notes': notes,
       if (dueAt != null) 'due_at': dueAt,
+      if (doAt != null) 'do_at': doAt,
       if (priority != null) 'priority': priority,
       if (isCompleted != null) 'is_completed': isCompleted,
       if (createdAt != null) 'created_at': createdAt,
@@ -1432,6 +1471,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     Value<String>? title,
     Value<String>? notes,
     Value<DateTime?>? dueAt,
+    Value<DateTime?>? doAt,
     Value<TaskPriority>? priority,
     Value<bool>? isCompleted,
     Value<DateTime>? createdAt,
@@ -1454,6 +1494,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
       title: title ?? this.title,
       notes: notes ?? this.notes,
       dueAt: dueAt ?? this.dueAt,
+      doAt: doAt ?? this.doAt,
       priority: priority ?? this.priority,
       isCompleted: isCompleted ?? this.isCompleted,
       createdAt: createdAt ?? this.createdAt,
@@ -1489,6 +1530,9 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
     }
     if (dueAt.present) {
       map['due_at'] = Variable<DateTime>(dueAt.value);
+    }
+    if (doAt.present) {
+      map['do_at'] = Variable<DateTime>(doAt.value);
     }
     if (priority.present) {
       map['priority'] = Variable<int>(
@@ -1564,6 +1608,7 @@ class TasksCompanion extends UpdateCompanion<TaskRecord> {
           ..write('title: $title, ')
           ..write('notes: $notes, ')
           ..write('dueAt: $dueAt, ')
+          ..write('doAt: $doAt, ')
           ..write('priority: $priority, ')
           ..write('isCompleted: $isCompleted, ')
           ..write('createdAt: $createdAt, ')
@@ -3175,6 +3220,7 @@ typedef $$TasksTableCreateCompanionBuilder = TasksCompanion Function({
   required String title,
   Value<String> notes,
   Value<DateTime?> dueAt,
+  Value<DateTime?> doAt,
   required TaskPriority priority,
   Value<bool> isCompleted,
   required DateTime createdAt,
@@ -3197,6 +3243,7 @@ typedef $$TasksTableUpdateCompanionBuilder = TasksCompanion Function({
   Value<String> title,
   Value<String> notes,
   Value<DateTime?> dueAt,
+  Value<DateTime?> doAt,
   Value<TaskPriority> priority,
   Value<bool> isCompleted,
   Value<DateTime> createdAt,
@@ -3297,6 +3344,11 @@ class $$TasksTableFilterComposer extends Composer<_$AppDatabase, $TasksTable> {
 
   ColumnFilters<DateTime> get dueAt => $composableBuilder(
     column: $table.dueAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get doAt => $composableBuilder(
+    column: $table.doAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3474,6 +3526,11 @@ class $$TasksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get doAt => $composableBuilder(
+    column: $table.doAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get priority => $composableBuilder(
     column: $table.priority,
     builder: (column) => ColumnOrderings(column),
@@ -3611,6 +3668,9 @@ class $$TasksTableAnnotationComposer
 
   GeneratedColumn<DateTime> get dueAt =>
       $composableBuilder(column: $table.dueAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get doAt =>
+      $composableBuilder(column: $table.doAt, builder: (column) => column);
 
   GeneratedColumnWithTypeConverter<TaskPriority, int> get priority =>
       $composableBuilder(column: $table.priority, builder: (column) => column);
@@ -3781,6 +3841,7 @@ class $$TasksTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<String> notes = const Value.absent(),
                 Value<DateTime?> dueAt = const Value.absent(),
+                Value<DateTime?> doAt = const Value.absent(),
                 Value<TaskPriority> priority = const Value.absent(),
                 Value<bool> isCompleted = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -3803,6 +3864,7 @@ class $$TasksTableTableManager
                 title: title,
                 notes: notes,
                 dueAt: dueAt,
+                doAt: doAt,
                 priority: priority,
                 isCompleted: isCompleted,
                 createdAt: createdAt,
@@ -3826,6 +3888,7 @@ class $$TasksTableTableManager
                 required String title,
                 Value<String> notes = const Value.absent(),
                 Value<DateTime?> dueAt = const Value.absent(),
+                Value<DateTime?> doAt = const Value.absent(),
                 required TaskPriority priority,
                 Value<bool> isCompleted = const Value.absent(),
                 required DateTime createdAt,
@@ -3848,6 +3911,7 @@ class $$TasksTableTableManager
                 title: title,
                 notes: notes,
                 dueAt: dueAt,
+                doAt: doAt,
                 priority: priority,
                 isCompleted: isCompleted,
                 createdAt: createdAt,

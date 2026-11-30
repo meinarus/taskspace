@@ -14,12 +14,15 @@ class PlannerBackupException implements Exception {
   String toString() => message;
 }
 
+enum BackupRestoreMode { replace, merge }
+
 class BackupTaskRecord {
   const BackupTaskRecord({
     required this.id,
     required this.title,
     required this.notes,
     required this.dueAt,
+    this.doAt,
     required this.priority,
     required this.isCompleted,
     required this.createdAt,
@@ -43,6 +46,7 @@ class BackupTaskRecord {
   final String title;
   final String notes;
   final DateTime? dueAt;
+  final DateTime? doAt;
   final TaskPriority priority;
   final bool isCompleted;
   final DateTime createdAt;
@@ -66,6 +70,7 @@ class BackupTaskRecord {
     'title': title,
     'notes': notes,
     'dueAt': dueAt?.toUtc().toIso8601String(),
+    if (doAt != null) 'doAt': doAt?.toUtc().toIso8601String(),
     'priority': priority.name,
     'isCompleted': isCompleted,
     'createdAt': createdAt.toUtc().toIso8601String(),
@@ -171,6 +176,7 @@ class PlannerBackup {
         title: task.title,
         notes: task.notes,
         dueAt: task.dueAt,
+        doAt: task.doAt,
         priority: task.priority,
         isCompleted: task.isCompleted,
         createdAt: task.createdAt,
@@ -364,6 +370,7 @@ class PlannerBackup {
       }
       final notes = _optionalString(entry['notes']) ?? '';
       final dueAt = _optionalDate(entry['dueAt'], 'dueAt');
+      final doAt = _optionalDate(entry['doAt'], 'doAt');
       final priorityName = entry['priority'];
       final priority = TaskPriority.values
           .where((value) => value.name == priorityName)
@@ -494,6 +501,7 @@ class PlannerBackup {
           title: title.trim(),
           notes: notes,
           dueAt: dueAt,
+          doAt: doAt,
           priority: priority,
           isCompleted: isCompleted,
           createdAt: createdAt,

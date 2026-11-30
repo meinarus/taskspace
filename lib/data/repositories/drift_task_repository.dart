@@ -60,6 +60,7 @@ class DriftTaskRepository implements TaskRepository {
               title: draft.title.trim(),
               notes: Value(draft.notes.trim()),
               dueAt: Value(draft.dueAt),
+              doAt: Value(draft.doAt),
               priority: draft.priority,
               createdAt: now,
               updatedAt: now,
@@ -102,6 +103,7 @@ class DriftTaskRepository implements TaskRepository {
           title: Value(draft.title.trim()),
           notes: Value(draft.notes.trim()),
           dueAt: Value(draft.dueAt),
+          doAt: Value(draft.doAt),
           priority: Value(draft.priority),
           updatedAt: Value(DateTime.now()),
           subjectId: Value(draft.subjectId),
@@ -154,15 +156,20 @@ class DriftTaskRepository implements TaskRepository {
 
       // The next task takes over the repeat rule so reopening this task cannot
       // produce another occurrence.
+      final nextDueAt = repeat.nextDeadline(
+        dueAt,
+        now,
+        monthlyDay: task.repeatDay,
+      );
+      final nextDoAt = task.doAt?.add(nextDueAt.difference(dueAt));
       final nextId = await _database
           .into(_database.tasks)
           .insert(
             TasksCompanion.insert(
               title: task.title,
               notes: Value(task.notes),
-              dueAt: Value(
-                repeat.nextDeadline(dueAt, now, monthlyDay: task.repeatDay),
-              ),
+              dueAt: Value(nextDueAt),
+              doAt: Value(nextDoAt),
               priority: task.priority,
               createdAt: now,
               updatedAt: now,
@@ -343,6 +350,7 @@ class DriftTaskRepository implements TaskRepository {
     title: row.title,
     notes: row.notes,
     dueAt: row.dueAt,
+    doAt: row.doAt,
     priority: row.priority,
     isCompleted: row.isCompleted,
     createdAt: row.createdAt,
