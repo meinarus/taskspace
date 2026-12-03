@@ -135,7 +135,11 @@ class AppDatabase extends _$AppDatabase {
         }
       });
     },
-    beforeOpen: (details) => customStatement('PRAGMA foreign_keys = ON'),
+    beforeOpen: (details) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+      await customStatement('PRAGMA busy_timeout = 5000');
+      await customStatement('PRAGMA journal_mode = WAL');
+    },
   );
 
   Future<void> _createBrightspaceIndex() => customStatement(

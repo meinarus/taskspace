@@ -35,6 +35,8 @@ class FilePreferencesRepository implements PreferencesRepository {
       return null;
     } on FileSystemException {
       return null;
+    } on Error {
+      return null;
     }
   }
 
