@@ -13,11 +13,15 @@ abstract class ReminderScheduler {
   Future<void> cancelTaskReminder(int taskId);
   Future<void> syncScheduleReminder(ClassScheduleEntry entry);
   Future<void> cancelScheduleReminder(int scheduleId);
+  Future<void> showBrightspaceReconnectNotification();
+  Future<void> cancelBrightspaceReconnectNotification();
   Future<void> resyncAll({
     required List<PlannerTask> tasks,
     required List<ClassScheduleEntry> schedules,
   });
 }
+
+const int brightspaceReconnectNotificationId = 0x7FFFFFF0;
 
 int taskNotificationId(int taskId) => (taskId & 0x3FFFFFFF) * 2;
 
@@ -64,6 +68,11 @@ class LocalReminderScheduler implements ReminderScheduler {
   static const _classChannelName = 'Class reminders';
   static const _classChannelDescription =
       'Weekly notifications before scheduled classes';
+
+  static const _brightspaceChannelId = 'brightspace_alerts';
+  static const _brightspaceChannelName = 'Brightspace alerts';
+  static const _brightspaceChannelDescription =
+      'Notifications when your Brightspace session expires';
 
   final FlutterLocalNotificationsPlugin _plugin;
   final DateTime Function() _clock;
@@ -227,6 +236,35 @@ class LocalReminderScheduler implements ReminderScheduler {
     if (!await _ensureInitialized()) return;
     await _runPlugin(
       () => _plugin.cancel(id: scheduleNotificationId(scheduleId)),
+    );
+  }
+
+  @override
+  Future<void> showBrightspaceReconnectNotification() async {
+    if (!await _ensureInitialized()) return;
+    await _runPlugin(
+      () => _plugin.show(
+        id: brightspaceReconnectNotificationId,
+        title: 'Brightspace session expired',
+        body: 'Open Taskspace to reconnect and resume coursework sync.',
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _brightspaceChannelId,
+            _brightspaceChannelName,
+            channelDescription: _brightspaceChannelDescription,
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<void> cancelBrightspaceReconnectNotification() async {
+    if (!await _ensureInitialized()) return;
+    await _runPlugin(
+      () => _plugin.cancel(id: brightspaceReconnectNotificationId),
     );
   }
 
