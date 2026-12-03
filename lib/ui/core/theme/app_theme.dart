@@ -542,6 +542,9 @@ abstract final class AppTheme {
           return tokens.card;
         }),
         side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return BorderSide(color: tokens.cardBorder.withValues(alpha: 0.6));
+          }
           if (states.contains(WidgetState.selected)) {
             return BorderSide(
               color: colorScheme.primary.withValues(alpha: 0.35),
@@ -554,15 +557,19 @@ abstract final class AppTheme {
         checkmarkColor: colorScheme.primary,
         deleteIconColor: colorScheme.onSurfaceVariant,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        labelStyle: WidgetStateTextStyle.resolveWith((states) {
-          final selected = states.contains(WidgetState.selected);
-          return (textTheme.labelMedium ?? const TextStyle()).copyWith(
-            color: selected
-                ? colorScheme.onPrimaryContainer
-                : colorScheme.onSurface,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-          );
-        }),
+        labelStyle: (textTheme.labelMedium ?? const TextStyle()).copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: WidgetStateColor.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return colorScheme.onSurface.withValues(alpha: 0.38);
+            }
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.onPrimaryContainer;
+            }
+            return colorScheme.onSurface;
+          }),
+        ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: tokens.card,
