@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 @immutable
@@ -196,9 +197,24 @@ abstract final class AppTheme {
   static final light = _build(Brightness.light);
   static final dark = _build(Brightness.dark);
 
+  static SystemUiOverlayStyle systemOverlayStyleFor(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final tokens = isDark ? TaskspaceColors.dark : TaskspaceColors.light;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: iconBrightness,
+      statusBarBrightness: brightness,
+      systemNavigationBarColor: tokens.card,
+      systemNavigationBarIconBrightness: iconBrightness,
+      systemNavigationBarDividerColor: tokens.cardBorder,
+    );
+  }
+
   static ThemeData _build(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
     final tokens = isDark ? TaskspaceColors.dark : TaskspaceColors.light;
+    final overlayStyle = systemOverlayStyleFor(brightness);
 
     final baseScheme = ColorScheme.fromSeed(
       seedColor: crimson,
@@ -281,6 +297,7 @@ abstract final class AppTheme {
       appBarTheme: AppBarTheme(
         backgroundColor: tokens.canvas,
         foregroundColor: colorScheme.onSurface,
+        systemOverlayStyle: overlayStyle,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
@@ -431,6 +448,11 @@ abstract final class AppTheme {
           vertical: 14,
         ),
         floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return TextStyle(
+              color: colorScheme.onSurface.withValues(alpha: 0.38),
+            );
+          }
           if (states.contains(WidgetState.error)) {
             return TextStyle(color: colorScheme.error);
           }
@@ -542,6 +564,9 @@ abstract final class AppTheme {
           return tokens.card;
         }),
         side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return BorderSide(color: tokens.cardBorder.withValues(alpha: 0.6));
+          }
           if (states.contains(WidgetState.selected)) {
             return BorderSide(
               color: colorScheme.primary.withValues(alpha: 0.35),
@@ -554,15 +579,19 @@ abstract final class AppTheme {
         checkmarkColor: colorScheme.primary,
         deleteIconColor: colorScheme.onSurfaceVariant,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        labelStyle: WidgetStateTextStyle.resolveWith((states) {
-          final selected = states.contains(WidgetState.selected);
-          return (textTheme.labelMedium ?? const TextStyle()).copyWith(
-            color: selected
-                ? colorScheme.onPrimaryContainer
-                : colorScheme.onSurface,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-          );
-        }),
+        labelStyle: (textTheme.labelMedium ?? const TextStyle()).copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: WidgetStateColor.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return colorScheme.onSurface.withValues(alpha: 0.38);
+            }
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.onPrimaryContainer;
+            }
+            return colorScheme.onSurface;
+          }),
+        ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: tokens.card,
@@ -592,10 +621,33 @@ abstract final class AppTheme {
       timePickerTheme: TimePickerThemeData(
         backgroundColor: tokens.card,
         dialBackgroundColor: tokens.subtleSurface,
-        hourMinuteColor: tokens.subtleSurface,
+        hourMinuteColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.primaryContainer;
+          }
+          return tokens.subtleSurface;
+        }),
+        hourMinuteTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.onPrimaryContainer;
+          }
+          return colorScheme.onSurface;
+        }),
         hourMinuteShape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
+        dayPeriodColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.primaryContainer;
+          }
+          return Colors.transparent;
+        }),
+        dayPeriodTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.onPrimaryContainer;
+          }
+          return colorScheme.onSurfaceVariant;
+        }),
         dayPeriodBorderSide: BorderSide(color: tokens.cardBorder),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       ),
@@ -605,20 +657,55 @@ abstract final class AppTheme {
       ),
       checkboxTheme: CheckboxThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        side: BorderSide(color: colorScheme.outline, width: 1.5),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return const BorderSide(color: Colors.transparent, width: 1.5);
+          }
+          if (states.contains(WidgetState.disabled)) {
+            return BorderSide(
+              color: colorScheme.onSurface.withValues(alpha: 0.38),
+              width: 1.5,
+            );
+          }
+          if (states.contains(WidgetState.error)) {
+            return BorderSide(color: colorScheme.error, width: 1.5);
+          }
+          return BorderSide(color: colorScheme.onSurfaceVariant, width: 1.5);
+        }),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.surface;
+            }
+            return colorScheme.onSurface.withValues(alpha: 0.38);
+          }
           if (states.contains(WidgetState.selected)) {
             return colorScheme.onPrimary;
           }
-          return null;
+          return colorScheme.onSurfaceVariant;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.onSurface.withValues(alpha: 0.12);
+            }
+            return tokens.subtleSurface.withValues(alpha: 0.5);
+          }
           if (states.contains(WidgetState.selected)) {
             return colorScheme.primary;
           }
           return tokens.subtleSurface;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.transparent;
+          }
+          if (states.contains(WidgetState.disabled)) {
+            return colorScheme.onSurface.withValues(alpha: 0.12);
+          }
+          return colorScheme.onSurfaceVariant.withValues(alpha: 0.55);
         }),
       ),
     );
