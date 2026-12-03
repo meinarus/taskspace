@@ -7,6 +7,7 @@ import 'package:taskspace/app/router.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
+import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 
 import '../../../support/brightspace_fakes.dart';
@@ -657,4 +658,58 @@ void main() {
     expect(find.text('Startup Synced Quiz'), findsOneWidget);
     expect(scheduler.configureCalls.last, (enabled: true, hasCourses: true));
   });
+
+  testWidgets(
+    'Selected Brightspace course with no coursework can be chosen when creating a custom task',
+    (tester) async {
+      api.courseworkItems = const [];
+      await connect();
+      await launch(tester);
+
+      await tap(tester, find.text('Manage courses'));
+      await tap(tester, find.byKey(const ValueKey('course-102')));
+      await tap(tester, find.text('Save courses'));
+
+      // Return to main shell and open Tasks tab.
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Tasks'),
+        ),
+      );
+
+      await tap(tester, find.widgetWithText(FloatingActionButton, 'Add task'));
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-task-title')),
+        'Read chapter 1',
+      );
+      final subjectChip = find.widgetWithText(InputChip, 'Subject');
+      await Scrollable.ensureVisible(tester.element(subjectChip));
+      await tester.pumpAndSettle();
+      await tester.tap(subjectChip);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Algorithms'), findsOneWidget);
+      await tester.tap(find.text('Algorithms'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('quick-task-submit')));
+      await tester.pumpAndSettle();
+
+      expect(tasks.records, hasLength(1));
+      final created = tasks.records.values.single;
+      expect(created.title, 'Read chapter 1');
+      expect(created.subjectId, isNotNull);
+      expect(
+        organization.catalog.nameOf(
+          OrganizationKind.subject,
+          created.subjectId,
+        ),
+        'Algorithms',
+      );
+    },
+  );
 }
