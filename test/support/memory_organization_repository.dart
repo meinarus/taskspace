@@ -53,6 +53,28 @@ class MemoryOrganizationRepository implements OrganizationRepository {
   }
 
   @override
+  Future<void> ensureItems(
+    OrganizationKind kind,
+    Iterable<String> names,
+  ) async {
+    if (failWrites) throw StateError('Storage unavailable');
+    final seen = <String>{
+      for (final item in _items[kind]!.values) item.name.trim().toLowerCase(),
+    };
+    var changed = false;
+    for (final rawName in names) {
+      final trimmed = rawName.trim();
+      if (trimmed.isEmpty) continue;
+      final normalized = trimmed.toLowerCase();
+      if (!seen.add(normalized)) continue;
+      final id = _nextId++;
+      _items[kind]![id] = OrganizationItem(id: id, name: trimmed, kind: kind);
+      changed = true;
+    }
+    if (changed) _changes.add(catalog);
+  }
+
+  @override
   Future<void> rename(OrganizationKind kind, int id, String name) async {
     final trimmed = _validate(kind, name, id);
     _items[kind]![id] = OrganizationItem(id: id, name: trimmed, kind: kind);

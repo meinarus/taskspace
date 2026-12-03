@@ -4,9 +4,11 @@ import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
+import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/brightspace/view_models/brightspace_providers.dart';
 
 import '../../../support/brightspace_fakes.dart';
+import '../../../support/memory_organization_repository.dart';
 import '../../../support/memory_task_repository.dart';
 
 void main() {
@@ -15,12 +17,15 @@ void main() {
     final api = FakeBrightspaceApi();
     final repository = BrightspaceRepository(api: api, storage: storage);
     final tasks = MemoryTaskRepository();
+    final organization = MemoryOrganizationRepository();
     final scheduler = FakeBrightspaceSyncScheduler();
     addTearDown(tasks.close);
+    addTearDown(organization.close);
     final container = ProviderContainer(
       overrides: [
         brightspaceRepositoryProvider.overrideWithValue(repository),
         taskRepositoryProvider.overrideWithValue(tasks),
+        organizationRepositoryProvider.overrideWithValue(organization),
         brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
         brightspaceBrowserSessionProvider.overrideWithValue(
           FakeBrightspaceBrowserSession(),
@@ -55,12 +60,15 @@ void main() {
       final api = FakeBrightspaceApi();
       final repository = BrightspaceRepository(api: api, storage: storage);
       final tasks = MemoryTaskRepository();
+      final organization = MemoryOrganizationRepository();
       final scheduler = FakeBrightspaceSyncScheduler();
       addTearDown(tasks.close);
+      addTearDown(organization.close);
       final container = ProviderContainer(
         overrides: [
           brightspaceRepositoryProvider.overrideWithValue(repository),
           taskRepositoryProvider.overrideWithValue(tasks),
+          organizationRepositoryProvider.overrideWithValue(organization),
           brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
           brightspaceBrowserSessionProvider.overrideWithValue(
             FakeBrightspaceBrowserSession(),
@@ -112,12 +120,15 @@ void main() {
     final api = FakeBrightspaceApi();
     final repository = BrightspaceRepository(api: api, storage: storage);
     final tasks = MemoryTaskRepository();
+    final organization = MemoryOrganizationRepository();
     final scheduler = FakeBrightspaceSyncScheduler();
     addTearDown(tasks.close);
+    addTearDown(organization.close);
     final container = ProviderContainer(
       overrides: [
         brightspaceRepositoryProvider.overrideWithValue(repository),
         taskRepositoryProvider.overrideWithValue(tasks),
+        organizationRepositoryProvider.overrideWithValue(organization),
         brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
         brightspaceBrowserSessionProvider.overrideWithValue(
           FakeBrightspaceBrowserSession(),
@@ -188,5 +199,67 @@ void main() {
 
     await actions.disconnect();
     expect(scheduler.cancelCount, 1);
+  });
+
+  test('Selecting or syncing Brightspace courses with no coursework creates subjects without duplicates', () async {
+    final storage = MemoryBrightspaceStorage();
+    final api = FakeBrightspaceApi();
+    final repository = BrightspaceRepository(api: api, storage: storage);
+    final tasks = MemoryTaskRepository();
+    final organization = MemoryOrganizationRepository();
+    final scheduler = FakeBrightspaceSyncScheduler();
+    addTearDown(tasks.close);
+    addTearDown(organization.close);
+    final container = ProviderContainer(
+      overrides: [
+        brightspaceRepositoryProvider.overrideWithValue(repository),
+        taskRepositoryProvider.overrideWithValue(tasks),
+        organizationRepositoryProvider.overrideWithValue(organization),
+        brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
+        brightspaceBrowserSessionProvider.overrideWithValue(
+          FakeBrightspaceBrowserSession(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(api.close);
+
+    await organization.create(OrganizationKind.subject, 'algorithms');
+
+    final actions = container.read(brightspaceActionsProvider.notifier);
+    await actions.finishLogin('https://school.example');
+    await actions.setAutoSyncEnabled(false);
+
+    // Course 101 and 102 have zero coursework items; both should still be
+    // ensured as subjects immediately upon save without duplicating existing ones.
+    expect(await actions.saveSelection({'101', '102'}), isTrue);
+    var subjects = organization.catalog.ofKind(OrganizationKind.subject);
+    expect(
+      subjects.map((item) => item.name),
+      unorderedEquals(['Software Engineering 2', 'algorithms']),
+    );
+
+    // Deselecting a course leaves existing subjects intact.
+    expect(await actions.saveSelection({'102'}), isTrue);
+    subjects = organization.catalog.ofKind(OrganizationKind.subject);
+    expect(
+      subjects.map((item) => item.name),
+      unorderedEquals(['Software Engineering 2', 'algorithms']),
+    );
+
+    // Already-selected courses from an older version still get subjects on sync.
+    await organization.delete(
+      OrganizationKind.subject,
+      subjects.firstWhere((item) => item.name == 'Software Engineering 2').id,
+    );
+    await repository.saveSelection({'101', '102'});
+    final summary = await actions.syncCoursework();
+    expect(summary, isNotNull);
+    expect(
+      organization.catalog
+          .ofKind(OrganizationKind.subject)
+          .map((item) => item.name),
+      unorderedEquals(['Software Engineering 2', 'algorithms']),
+    );
   });
 }

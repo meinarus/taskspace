@@ -226,4 +226,39 @@ void main() {
       isEmpty,
     );
   });
+
+  test('ensureItems inserts missing groups idempotently and ignores blanks or case duplicates', () async {
+    final existingId = await repository.create(
+      OrganizationKind.subject,
+      'Algorithms',
+    );
+    final catalogChanges = StreamIterator(repository.watchCatalog());
+    addTearDown(catalogChanges.cancel);
+    await catalogChanges.moveNext();
+
+    await repository.ensureItems(OrganizationKind.subject, [
+      '  ',
+      'algorithms',
+      'Operating Systems',
+      'operating systems',
+      '  Discrete Math  ',
+    ]);
+
+    expect(
+      await catalogChanges.moveNext().timeout(const Duration(seconds: 5)),
+      isTrue,
+    );
+    final subjects = (await repository.getCatalog()).ofKind(
+      OrganizationKind.subject,
+    );
+    expect(subjects.map((item) => item.name), [
+      'Algorithms',
+      'Discrete Math',
+      'Operating Systems',
+    ]);
+    expect(
+      subjects.firstWhere((item) => item.name == 'Algorithms').id,
+      existingId,
+    );
+  });
 }

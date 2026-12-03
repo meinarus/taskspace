@@ -56,6 +56,11 @@ class BrightspaceAccount {
   final DateTime? lastSyncedAt;
   final bool autoSyncEnabled;
 
+  List<BrightspaceCourse> get selectedCourses => [
+    for (final course in courses)
+      if (selectedCourseIds.contains(course.id)) course,
+  ];
+
   BrightspaceAccount copyWith({
     Set<String>? selectedCourseIds,
     bool? needsReconnect,
