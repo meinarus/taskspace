@@ -31,7 +31,9 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() async {
       if (!mounted) return;
-      unawaited(ref.read(brightspaceActionsProvider.notifier).autoSync());
+      unawaited(
+        ref.read(brightspaceActionsProvider.notifier).autoSync(force: true),
+      );
       _syncPlannerServicesIfReady();
       final updater = ref.read(homeWidgetUpdaterProvider);
       _widgetClickSubscription = updater.widgetClicks.listen(_handleWidgetUri);
@@ -59,6 +61,8 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
       // Background coursework sync writes through a separate connection.
       ref.invalidate(tasksProvider);
       ref.invalidate(taskProvider);
+      ref.invalidate(organizationCatalogProvider);
+      ref.invalidate(brightspaceAccountProvider);
       unawaited(ref.read(brightspaceActionsProvider.notifier).autoSync());
     }
   }

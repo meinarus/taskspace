@@ -7,6 +7,7 @@ import '../../../../data/services/brightspace_background_sync.dart';
 import '../../../../domain/models/brightspace_account.dart';
 import '../../../../domain/models/brightspace_coursework.dart';
 import '../../../../domain/models/task_organization.dart';
+import '../../organization/view_models/organization_providers.dart';
 import '../../tasks/view_models/task_providers.dart';
 
 final brightspaceAccountProvider =
@@ -26,36 +27,66 @@ class BrightspaceSyncSummaryNotifier extends Notifier<BrightspaceSyncSummary?> {
   void setSummary(BrightspaceSyncSummary? summary) => state = summary;
 }
 
+final brightspaceAutoSyncingProvider =
+    NotifierProvider<BrightspaceAutoSyncingNotifier, bool>(
+      BrightspaceAutoSyncingNotifier.new,
+    );
+
+class BrightspaceAutoSyncingNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setSyncing(bool value) => state = value;
+}
+
 final brightspaceActionsProvider =
     NotifierProvider<BrightspaceActions, AsyncValue<void>>(
       BrightspaceActions.new,
     );
 
 class BrightspaceActions extends Notifier<AsyncValue<void>> {
-  static const autoSyncInterval = Duration(minutes: 15);
+  static const autoSyncInterval = Duration(minutes: 2);
 
-  bool _autoSyncInFlight = false;
+  Future<BrightspaceSyncSummary?>? _inFlightAutoSync;
+  bool _inFlightAutoSyncForced = false;
 
   @override
   AsyncValue<void> build() => const AsyncData(null);
 
-  Future<bool> finishLogin(String origin) => _run(() async {
-    final credentials = await ref
-        .read(brightspaceBrowserSessionProvider)
-        .readCredentials(origin);
-    final account = await ref
-        .read(brightspaceRepositoryProvider)
-        .connect(origin, credentials);
-    await _ensureSelectedCourseSubjects(account);
-    await _configureScheduler(account);
-  });
+  Future<bool> finishLogin(String origin) async {
+    BrightspaceAccount? connected;
+    final ok = await _run(() async {
+      final credentials = await ref
+          .read(brightspaceBrowserSessionProvider)
+          .readCredentials(origin);
+      final account = await ref
+          .read(brightspaceRepositoryProvider)
+          .connect(origin, credentials);
+      connected = account;
+      await _ensureSelectedCourseSubjects(account);
+      await _configureSchedulerSafely(account);
+      await ref
+          .read(reminderSchedulerProvider)
+          .cancelBrightspaceReconnectNotification();
+    });
+    final account = connected;
+    if (ok &&
+        ref.mounted &&
+        account != null &&
+        account.autoSyncEnabled &&
+        !account.needsReconnect &&
+        account.selectedCourseIds.isNotEmpty) {
+      unawaited(autoSync(force: true));
+    }
+    return ok;
+  }
 
   Future<bool> refresh() => _run(() async {
     final account = await ref
         .read(brightspaceRepositoryProvider)
         .refreshCourses();
     await _ensureSelectedCourseSubjects(account);
-    await _configureScheduler(account);
+    await _configureSchedulerSafely(account);
   });
 
   Future<bool> saveSelection(Set<String> ids) => _run(() async {
@@ -63,22 +94,35 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
         .read(brightspaceRepositoryProvider)
         .saveSelection(ids);
     await _ensureSelectedCourseSubjects(account);
-    await _configureScheduler(account);
+    await _configureSchedulerSafely(account);
   });
 
-  Future<bool> setAutoSyncEnabled(bool enabled) => _run(() async {
-    final account = await ref
-        .read(brightspaceRepositoryProvider)
-        .setAutoSyncEnabled(enabled);
-    await _configureScheduler(account);
-    if (enabled &&
+  Future<bool> setAutoSyncEnabled(bool enabled) async {
+    BrightspaceAccount? updated;
+    final ok = await _run(() async {
+      final account = await ref
+          .read(brightspaceRepositoryProvider)
+          .setAutoSyncEnabled(enabled);
+      updated = account;
+      await _configureSchedulerSafely(account);
+    });
+    final account = updated;
+    if (ok &&
+        ref.mounted &&
+        enabled &&
+        account != null &&
         !account.needsReconnect &&
         account.selectedCourseIds.isNotEmpty) {
       unawaited(autoSync());
     }
-  });
+    return ok;
+  }
 
   Future<BrightspaceSyncSummary?> syncCoursework() async {
+    if (_inFlightAutoSync != null) {
+      await _inFlightAutoSync;
+      if (!ref.mounted) return null;
+    }
     BrightspaceSyncSummary? summary;
     final ok = await _run(() async {
       ref.read(brightspaceSyncSummaryProvider.notifier).setSummary(null);
@@ -91,20 +135,46 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
       summary = outcome.summary;
       if (ref.mounted && summary != null) {
         ref.read(brightspaceSyncSummaryProvider.notifier).setSummary(summary);
+        ref.invalidate(tasksProvider);
         ref.invalidate(taskProvider);
+        ref.invalidate(organizationCatalogProvider);
       }
     });
     return ok ? summary : null;
   }
 
   Future<BrightspaceSyncSummary?> autoSync({bool force = false}) async {
-    if (state.isLoading || _autoSyncInFlight) return null;
-    _autoSyncInFlight = true;
+    if (state.isLoading) return null;
+    final existing = _inFlightAutoSync;
+    if (existing != null) {
+      if (!force || _inFlightAutoSyncForced) return existing;
+      await existing;
+      if (!ref.mounted || state.isLoading) return null;
+      final nextExisting = _inFlightAutoSync;
+      if (nextExisting != null) return nextExisting;
+    }
+    final future = _runAutoSync(force: force);
+    _inFlightAutoSync = future;
+    _inFlightAutoSyncForced = force;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightAutoSync, future)) {
+        _inFlightAutoSync = null;
+        _inFlightAutoSyncForced = false;
+      }
+    }
+  }
+
+  Future<BrightspaceSyncSummary?> _runAutoSync({required bool force}) async {
+    if (ref.mounted) {
+      ref.read(brightspaceAutoSyncingProvider.notifier).setSyncing(true);
+    }
     try {
       final brightspace = ref.read(brightspaceRepositoryProvider);
       final account = await brightspace.readAccount();
       if (account == null) return null;
-      await _configureScheduler(account);
+      await _configureSchedulerSafely(account);
       if (!account.autoSyncEnabled ||
           account.needsReconnect ||
           account.selectedCourseIds.isEmpty) {
@@ -123,23 +193,41 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
             .read(brightspaceSyncSummaryProvider.notifier)
             .setSummary(outcome.summary);
         ref.invalidate(brightspaceAccountProvider);
+        ref.invalidate(tasksProvider);
         ref.invalidate(taskProvider);
+        ref.invalidate(organizationCatalogProvider);
       }
       return outcome.summary;
     } on BrightspaceException catch (error) {
-      if (ref.mounted && error.kind == BrightspaceFailure.expired) {
-        ref.invalidate(brightspaceAccountProvider);
+      if (error.kind == BrightspaceFailure.expired) {
+        await _cancelSchedulerSafely();
+        if (ref.mounted) {
+          final prefs = await ref.read(preferencesRepositoryProvider).load();
+          if (ref.mounted && prefs.reconnectNotificationsEnabled) {
+            await ref
+                .read(reminderSchedulerProvider)
+                .showBrightspaceReconnectNotification();
+          }
+          if (ref.mounted) {
+            ref.invalidate(brightspaceAccountProvider);
+          }
+        }
       }
       return null;
     } catch (_) {
       return null;
     } finally {
-      _autoSyncInFlight = false;
+      if (ref.mounted) {
+        ref.read(brightspaceAutoSyncingProvider.notifier).setSyncing(false);
+      }
     }
   }
 
   Future<bool> disconnect() => _run(() async {
-    await ref.read(brightspaceSyncSchedulerProvider).cancel();
+    await _cancelSchedulerSafely();
+    await ref
+        .read(reminderSchedulerProvider)
+        .cancelBrightspaceReconnectNotification();
     await ref.read(brightspaceBrowserSessionProvider).clear();
     await ref.read(brightspaceRepositoryProvider).disconnect();
     if (ref.mounted) {
@@ -159,12 +247,26 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
         .ensureItems(OrganizationKind.subject, names);
   }
 
-  Future<void> _configureScheduler(BrightspaceAccount account) => ref
-      .read(brightspaceSyncSchedulerProvider)
-      .configure(
-        enabled: account.autoSyncEnabled && !account.needsReconnect,
-        hasCourses: account.selectedCourseIds.isNotEmpty,
-      );
+  Future<void> _configureSchedulerSafely(BrightspaceAccount account) async {
+    try {
+      await ref
+          .read(brightspaceSyncSchedulerProvider)
+          .configure(
+            enabled: account.autoSyncEnabled && !account.needsReconnect,
+            hasCourses: account.selectedCourseIds.isNotEmpty,
+          );
+    } catch (_) {
+      // Scheduler failures must not block foreground Brightspace actions or sync.
+    }
+  }
+
+  Future<void> _cancelSchedulerSafely() async {
+    try {
+      await ref.read(brightspaceSyncSchedulerProvider).cancel();
+    } catch (_) {
+      // Ignore scheduler cancel failures.
+    }
+  }
 
   Future<bool> _run(Future<void> Function() operation) async {
     if (state.isLoading) return false;

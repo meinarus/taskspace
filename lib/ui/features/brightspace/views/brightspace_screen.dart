@@ -41,7 +41,7 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
     final account = ref.watch(brightspaceAccountProvider);
     final actions = ref.watch(brightspaceActionsProvider);
     final syncSummary = ref.watch(brightspaceSyncSummaryProvider);
-    final busy = actions.isLoading;
+    final busy = actions.isLoading || ref.watch(brightspaceAutoSyncingProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Brightspace')),
       body: SafeArea(

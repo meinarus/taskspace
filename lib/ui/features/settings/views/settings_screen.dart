@@ -154,7 +154,9 @@ class SettingsScreen extends ConsumerWidget {
         .watch(brightspaceAccountProvider)
         .asData
         ?.value;
-    final brightspaceBusy = ref.watch(brightspaceActionsProvider).isLoading;
+    final brightspaceBusy =
+        ref.watch(brightspaceActionsProvider).isLoading ||
+        ref.watch(brightspaceAutoSyncingProvider);
 
     final subjectCount = catalog.ofKind(OrganizationKind.subject).length;
     final folderCount = catalog.ofKind(OrganizationKind.folder).length;
