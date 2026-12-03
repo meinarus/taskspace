@@ -431,6 +431,11 @@ abstract final class AppTheme {
           vertical: 14,
         ),
         floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return TextStyle(
+              color: colorScheme.onSurface.withValues(alpha: 0.38),
+            );
+          }
           if (states.contains(WidgetState.error)) {
             return TextStyle(color: colorScheme.error);
           }
@@ -599,10 +604,33 @@ abstract final class AppTheme {
       timePickerTheme: TimePickerThemeData(
         backgroundColor: tokens.card,
         dialBackgroundColor: tokens.subtleSurface,
-        hourMinuteColor: tokens.subtleSurface,
+        hourMinuteColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.primaryContainer;
+          }
+          return tokens.subtleSurface;
+        }),
+        hourMinuteTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.onPrimaryContainer;
+          }
+          return colorScheme.onSurface;
+        }),
         hourMinuteShape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
+        dayPeriodColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.primaryContainer;
+          }
+          return Colors.transparent;
+        }),
+        dayPeriodTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.onPrimaryContainer;
+          }
+          return colorScheme.onSurfaceVariant;
+        }),
         dayPeriodBorderSide: BorderSide(color: tokens.cardBorder),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       ),
@@ -612,20 +640,55 @@ abstract final class AppTheme {
       ),
       checkboxTheme: CheckboxThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        side: BorderSide(color: colorScheme.outline, width: 1.5),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return const BorderSide(color: Colors.transparent, width: 1.5);
+          }
+          if (states.contains(WidgetState.disabled)) {
+            return BorderSide(
+              color: colorScheme.onSurface.withValues(alpha: 0.38),
+              width: 1.5,
+            );
+          }
+          if (states.contains(WidgetState.error)) {
+            return BorderSide(color: colorScheme.error, width: 1.5);
+          }
+          return BorderSide(color: colorScheme.onSurfaceVariant, width: 1.5);
+        }),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.surface;
+            }
+            return colorScheme.onSurface.withValues(alpha: 0.38);
+          }
           if (states.contains(WidgetState.selected)) {
             return colorScheme.onPrimary;
           }
-          return null;
+          return colorScheme.onSurfaceVariant;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.onSurface.withValues(alpha: 0.12);
+            }
+            return tokens.subtleSurface.withValues(alpha: 0.5);
+          }
           if (states.contains(WidgetState.selected)) {
             return colorScheme.primary;
           }
           return tokens.subtleSurface;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.transparent;
+          }
+          if (states.contains(WidgetState.disabled)) {
+            return colorScheme.onSurface.withValues(alpha: 0.12);
+          }
+          return colorScheme.onSurfaceVariant.withValues(alpha: 0.55);
         }),
       ),
     );
