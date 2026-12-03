@@ -1,7 +1,7 @@
 enum OrganizationKind {
   subject('subject', 'Subjects'),
   folder('folder', 'Folders'),
-  label('label', 'Labels');
+  label('tag', 'Tags');
 
   const OrganizationKind(this.singular, this.heading);
   final String singular;

@@ -14,6 +14,7 @@ internal data class WidgetRowIds(
     val containerId: Int,
     val titleId: Int,
     val metaId: Int,
+    val badgeId: Int,
 )
 
 internal object WidgetSupport {
@@ -30,11 +31,30 @@ internal object WidgetSupport {
         title: String,
         meta: String,
         metaColor: Int,
+        highlighted: Boolean = false,
+        badgeText: String? = null,
+        badgeBackgroundRes: Int = R.drawable.widget_badge_soft,
+        badgeTextColor: Int? = null,
     ) {
         views.setViewVisibility(ids.containerId, View.VISIBLE)
+        views.setInt(
+            ids.containerId,
+            "setBackgroundResource",
+            if (highlighted) R.drawable.widget_row_highlight_background else R.drawable.widget_row_background,
+        )
         views.setTextViewText(ids.titleId, title)
         views.setTextViewText(ids.metaId, meta)
         views.setTextColor(ids.metaId, metaColor)
+        if (badgeText != null) {
+            views.setViewVisibility(ids.badgeId, View.VISIBLE)
+            views.setTextViewText(ids.badgeId, badgeText)
+            views.setInt(ids.badgeId, "setBackgroundResource", badgeBackgroundRes)
+            if (badgeTextColor != null) {
+                views.setTextColor(ids.badgeId, badgeTextColor)
+            }
+        } else {
+            views.setViewVisibility(ids.badgeId, View.GONE)
+        }
     }
 
     fun hideRemainingRows(views: RemoteViews, rows: List<WidgetRowIds>, fromIndex: Int) {

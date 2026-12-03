@@ -202,14 +202,14 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationBar),
-          matching: find.text('Planner'),
+          matching: find.text('Schedule'),
         ),
       );
       await tester.pumpAndSettle();
     }
 
     testWidgets(
-      'Day and Week planner views display tasks and classes by date and add prefilled tasks',
+      'Today and Week schedule views display tasks and classes by date and add prefilled tasks',
       (tester) async {
         final now = DateTime(2026, 11, 23, 9, 30); // Monday
         final mathId = await organization.create(
@@ -263,21 +263,21 @@ void main() {
         await launchPlanner(tester, now: now);
 
         // Today (Monday Nov 23) is selected initially.
-        expect(find.text('November 2026'), findsOneWidget);
         expect(find.text('Discrete Math'), findsWidgets);
-        expect(find.text('9:00 AM – 10:30 AM · In progress'), findsOneWidget);
+        expect(find.text('NOW'), findsOneWidget);
         expect(find.text('Submit Problem Set 4'), findsOneWidget);
         expect(find.text('Read Kernel Chapter'), findsNothing);
 
-        // Select Wednesday Nov 25 on the calendar.
-        await tester.tap(find.byKey(const ValueKey('planner-day-2026-11-25')));
+        // Move forward 2 days to Wednesday Nov 25.
+        await tester.tap(find.byTooltip('Next day'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Next day'));
         await tester.pumpAndSettle();
         expect(find.text('Operating Systems'), findsWidgets);
         expect(find.text('Read Kernel Chapter'), findsOneWidget);
         expect(find.text('Submit Problem Set 4'), findsNothing);
-        expect(find.text('Today'), findsOneWidget);
 
-        // Toggle task completion inline from Planner.
+        // Toggle task completion inline from Schedule.
         final checkboxFinder = find.byType(Checkbox).first;
         await Scrollable.ensureVisible(
           tester.element(checkboxFinder),
@@ -293,78 +293,43 @@ void main() {
           isTrue,
         );
 
-        // Add a task directly for selected date (Nov 25).
-        await tester.tap(find.text('Add task'));
+        // Dismiss Undo snackbar before tapping FAB.
+        ScaffoldMessenger.of(tester.element(find.byType(Scaffold).last))
+            .hideCurrentSnackBar();
         await tester.pumpAndSettle();
-        expect(find.textContaining('Wed, Nov 25'), findsOneWidget);
+
+        // Add a task directly for selected date (Nov 25) via Quick Add sheet.
+        await tester.tap(find.widgetWithText(FloatingActionButton, 'Add task'));
+        await tester.pumpAndSettle();
+        expect(find.text('Nov 25'), findsOneWidget);
         await tester.enterText(
-          find.byKey(const ValueKey('task-title')),
+          find.byKey(const ValueKey('quick-task-title')),
           'Prep Wed Lab',
         );
-        await tester.pumpAndSettle();
-        final createFinder = find.text('Create task');
-        await tester.scrollUntilVisible(
-          createFinder,
-          200,
-          scrollable: find
-              .descendant(
-                of: find.byType(SingleChildScrollView),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-        );
-        await tester.ensureVisible(createFinder);
-        await tester.pumpAndSettle();
-        await tester.tap(createFinder);
-        await tester.pumpAndSettle();
-        expect(find.text('Task details'), findsOneWidget);
-        await tester.tap(find.byTooltip('Back'));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: find.byType(NavigationBar),
-            matching: find.text('Planner'),
-          ),
-        );
+        await tester.tap(find.byKey(const ValueKey('quick-task-submit')));
         await tester.pumpAndSettle();
         expect(find.text('Prep Wed Lab'), findsOneWidget);
 
-        // Navigate to next month and back via Today.
-        final nextMonthFinder = find.byTooltip('Next month');
-        await Scrollable.ensureVisible(
-          tester.element(nextMonthFinder),
-          alignment: 0.5,
-        );
+        // Open Month Calendar sheet to jump to December 2.
+        await tester.tap(find.textContaining('Nov 25').first);
         await tester.pumpAndSettle();
-        await tester.tap(nextMonthFinder);
+        await tester.tap(find.byTooltip('Next month'));
         await tester.pumpAndSettle();
         expect(find.text('December 2026'), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('planner-day-2026-12-02')));
+        await tester.tap(find.text('2').first);
         await tester.pumpAndSettle();
         expect(find.text('December Essay'), findsOneWidget);
 
-        await Scrollable.ensureVisible(
-          tester.element(find.text('Today')),
-          alignment: 0.5,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Today'));
+        // Jump back to Today.
+        await tester.tap(find.widgetWithText(TextButton, 'Today').last);
         await tester.pumpAndSettle();
         expect(find.text('Submit Problem Set 4'), findsOneWidget);
 
         // Switch to Week view.
-        await Scrollable.ensureVisible(
-          tester.element(find.text('Week')),
-          alignment: 0.5,
-        );
-        await tester.pumpAndSettle();
         await tester.tap(find.text('Week'));
         await tester.pumpAndSettle();
         expect(find.text('Nov 23 – Nov 29, 2026'), findsOneWidget);
-        expect(find.text('Monday, November 23, 2026'), findsOneWidget);
-        expect(find.text('Sunday, November 29, 2026'), findsOneWidget);
         expect(find.text('Submit Problem Set 4'), findsOneWidget);
-        expect(find.text('Read Kernel Chapter'), findsOneWidget);
 
         await tester.tap(find.byTooltip('Next week'));
         await tester.pumpAndSettle();
@@ -406,6 +371,12 @@ void main() {
 
       await launchPlanner(tester, now: now, largeText: true);
       expect(tester.takeException(), isNull);
+
+      await tester.tap(find.textContaining('Nov 23').first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Week'));
       await tester.pumpAndSettle();

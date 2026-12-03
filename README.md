@@ -4,25 +4,25 @@ A student task and class schedule planner with Brightspace integration.
 
 ## Development status
 
-Taskspace opens on the **Home** overview showing today’s classes, upcoming deadlines, and overdue tasks, with bottom navigation to **Tasks**, **Planner**, and **Schedule**.
+Taskspace opens on the **Home** overview showing today’s unified timeline (classes, due tasks, and planned do-date tasks), overdue items, and upcoming deadlines, with bottom navigation to **Home**, **Tasks**, **Schedule**, and **Settings**.
 
-Open **Planner** to browse tasks and scheduled classes organized by date in **Day** (monthly calendar + selected date agenda) and **Week** (7-day date-grouped agenda) views, and add tasks prefilled for any chosen date.
+Open **Schedule** to switch between **Today** (date navigator, month calendar jump, and chronological agenda), **Week** (7-day interactive strip and grouped day cards), and **Classes** (weekly recurring timetable with subject filters and daily hour totals).
 
-Task management is available: create, view, edit, delete, and complete tasks with optional deadlines, priorities, and notes. Tasks are saved locally and remain available after restarting the app.
+Task management supports quick capture via a keyboard-friendly bottom sheet and full detail/edit screens with optional deadlines, optional **Do dates**, priorities, reminders, repeat rules, and notes. Tasks are saved locally and remain available after restarting the app.
 
-Tasks can have one subject, one folder, and multiple labels. Open **Organize tasks** to manage these groups and browse their tasks. Deleting a group keeps its tasks and removes the assignment.
+Tasks can have one subject, one folder, and multiple tags. Open **Settings → Organization** to manage **Subjects**, **Folders**, **Tags**, and **Recurring tasks**. Deleting a group keeps its tasks and removes the assignment.
 
-Open **Brightspace** from the task list to connect your school account, choose courses, and tap **Sync coursework** to import supported assignments and quizzes. Re-syncing updates existing imported tasks without creating duplicates. **Manage courses** lets you change the selection anytime. Courses do not need to be pinned in Brightspace.
+Open **Settings → Brightspace** to connect your school account, choose courses, and tap **Sync now** to import supported assignments and quizzes. Re-syncing updates existing imported tasks without creating duplicates. **Manage** lets you change course selection anytime. Courses do not need to be pinned in Brightspace.
 
-Open **Class schedule** from the task list or bottom navigation bar to record and edit your weekly classes by subject, weekday, time range, location, and optional reminders. Tasks with deadlines also support optional local notification reminders.
+Open **Schedule → Classes** to record and edit your weekly classes by subject, weekday, time range, location, and optional reminders. Tasks with deadlines also support optional local notification reminders, and **Settings → Notifications** lets you toggle task, class, and reconnect notifications.
 
-Two separate Android home-screen widgets (**Upcoming Tasks** and **Class Schedule**) keep upcoming deadlines and today’s or upcoming classes visible on the home screen and open Taskspace directly to the corresponding section.
+Two separate Android home-screen widgets (**Upcoming tasks** and **Today’s classes**) keep upcoming deadlines and today’s or upcoming classes visible on the home screen and open Taskspace directly to the corresponding tab.
 
-Open **Backup and restore** from the home screen to export your tasks, organization groups, and class schedules to a JSON file (excluding Brightspace session credentials) or restore from a saved backup.
+Open **Settings → Backup & restore** to export your tasks, organization groups, and class schedules to a JSON file or clipboard (excluding Brightspace session credentials), or import from a saved file or pasted JSON using **Merge** or **Replace** mode.
 
-The interface supports light and dark themes. The app creates and upgrades its SQLite database automatically.
+The interface supports **System**, **Light**, and **Dark** themes from **Settings → Appearance**. The app creates and upgrades its SQLite database automatically.
 
-In **Tasks**, search by title or filter by subject, priority, and completion status. You can use search and filters together.
+In **Tasks**, search by title, notes, or subject, use quick filter pills (**All**, **High Priority**, **Due Soon**, **Completed**), or open **View & filter** to group, sort, and filter by subject, folder, date, priority, and tags.
 
 Set a deadline on a manual task to make it repeat daily, weekly, or monthly. Completing it adds the next pending task and keeps the completed one in your history. If you finish late, Taskspace skips missed dates. To stop repeating, edit the pending task and choose **Does not repeat**.
 
@@ -98,14 +98,16 @@ lib/
     services/           External APIs and platform services
   domain/models/        Application models
   ui/
-    core/theme/         Shared Material theme
-    features/tasks/     Task list, details, forms, and state management
-    features/home/      Home overview for today's classes and deadlines
-    features/backup/    Manual JSON backup export and restore
-    features/planner/   Date-organized day calendar and week agenda views
-    features/organization/  Subjects, folders, labels, and group views
+    core/theme/         Shared crimson Material 3 theme and color tokens
+    core/widgets/       Reusable cards, pills, segmented controls, and sheet headers
+    features/tasks/     Task list, quick add, view/filter sheet, details, and forms
+    features/home/      Home overview with Today timeline, overdue, do-date, and upcoming tasks
+    features/backup/    Manual JSON backup export/import (file, clipboard, merge, replace)
+    features/planner/   Calendar date grouping and agenda snapshot providers
+    features/organization/  Subjects, folders, tags, and group views
     features/brightspace/   Account connection, course selection, and coursework sync
-    features/schedule/      Weekly class schedules and editing forms
+    features/schedule/      Unified Today/Week/Classes schedule and class forms
+    features/settings/      Theme, organization hub, notifications, Brightspace, and backup
 test/                   Automated tests
 android/                Android configuration and native code
 ```

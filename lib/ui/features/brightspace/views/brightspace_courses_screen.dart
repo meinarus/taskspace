@@ -183,7 +183,6 @@ class _BrightspaceCoursesScreenState
                     decoration: const InputDecoration(
                       labelText: 'Search courses',
                       prefixIcon: Icon(Icons.search),
-                      border: OutlineInputBorder(),
                     ),
                     onChanged: (value) =>
                         setState(() => _query = value.trim().toLowerCase()),

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../domain/models/class_schedule.dart';
 import '../../../../domain/models/reminder.dart';
 import '../../../../domain/models/task_organization.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/surface_widgets.dart';
 import '../../organization/view_models/organization_providers.dart';
 import '../../organization/views/organization_screen.dart';
 import '../view_models/schedule_providers.dart';
@@ -41,7 +44,7 @@ class _ClassScheduleFormScreenState
     _subjectId = existing?.subjectId;
     _days = existing == null ? {Weekday.monday} : {existing.day};
     _startMinutes = existing?.startMinutes ?? 9 * 60;
-    _endMinutes = existing?.endMinutes ?? 10 * 60;
+    _endMinutes = existing?.endMinutes ?? 10 * 60 + 30;
     _reminderMinutesBefore = existing?.reminderMinutesBefore;
     _location = TextEditingController(text: existing?.location ?? '');
   }
@@ -58,9 +61,7 @@ class _ClassScheduleFormScreenState
       initialTime: timeOfDayFromMinutes(_startMinutes),
     );
     if (picked == null || !mounted) return;
-    setState(() {
-      _startMinutes = minutesFromTimeOfDay(picked);
-    });
+    setState(() => _startMinutes = minutesFromTimeOfDay(picked));
   }
 
   Future<void> _pickEndTime() async {
@@ -69,9 +70,7 @@ class _ClassScheduleFormScreenState
       initialTime: timeOfDayFromMinutes(_endMinutes),
     );
     if (picked == null || !mounted) return;
-    setState(() {
-      _endMinutes = minutesFromTimeOfDay(picked);
-    });
+    setState(() => _endMinutes = minutesFromTimeOfDay(picked));
   }
 
   Future<void> _createSubject(List<OrganizationItem> currentSubjects) async {
@@ -125,7 +124,10 @@ class _ClassScheduleFormScreenState
           reminderMinutesBefore: _reminderMinutesBefore,
         ),
       );
-      if (saved && mounted) context.pop();
+      if (saved && mounted) {
+        HapticFeedback.lightImpact();
+        context.pop();
+      }
     } else {
       final orderedDays = Weekday.values.where(_days.contains).toList();
       final ids = await actions.createSchedules([
@@ -139,7 +141,10 @@ class _ClassScheduleFormScreenState
             reminderMinutesBefore: _reminderMinutesBefore,
           ),
       ]);
-      if (ids != null && mounted) context.pop();
+      if (ids != null && mounted) {
+        HapticFeedback.lightImpact();
+        context.pop();
+      }
     }
   }
 
@@ -159,6 +164,10 @@ class _ClassScheduleFormScreenState
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),
@@ -173,18 +182,47 @@ class _ClassScheduleFormScreenState
     if (deleted && mounted) context.pop();
   }
 
+  String _repeatSummary() {
+    final ordered = Weekday.values.where(_days.contains).toList();
+    if (ordered.isEmpty) return 'Select at least one day';
+    if (ordered.length == 1) return 'Repeats every ${ordered.single.label}';
+    if (ordered.length == 2) {
+      return 'Repeats every ${ordered[0].label} & ${ordered[1].label}';
+    }
+    return 'Repeats on ${ordered.map((d) => d.shortLabel).join(', ')}';
+  }
+
+  ClassScheduleEntry? _findOverlap(List<ClassScheduleEntry> existing) {
+    if (_endMinutes <= _startMinutes || _days.isEmpty) return null;
+    for (final entry in existing) {
+      if (_isEditing && entry.id == widget.schedule!.id) continue;
+      if (!_days.contains(entry.day)) continue;
+      final overlaps =
+          _startMinutes < entry.endMinutes && entry.startMinutes < _endMinutes;
+      if (overlaps) return entry;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
     final actionState = ref.watch(scheduleActionsProvider);
     final saving = actionState.isLoading;
-    final catalogAsync = ref.watch(organizationCatalogProvider);
-    final catalog = catalogAsync.asData?.value;
-    final subjects = catalog?.ofKind(OrganizationKind.subject) ?? const [];
-    final selectedSubjectId =
-        catalog != null &&
-            catalog.nameOf(OrganizationKind.subject, _subjectId) != null
-        ? _subjectId
+    final catalogState = ref.watch(organizationCatalogProvider);
+    final existingSchedules =
+        ref.watch(schedulesProvider).asData?.value ?? const [];
+
+    final catalog = catalogState.asData?.value;
+    final subjects =
+        catalog?.ofKind(OrganizationKind.subject) ?? const <OrganizationItem>[];
+    final validSubjectId =
+        catalog?.nameOf(OrganizationKind.subject, _subjectId) == null
+        ? null
+        : _subjectId;
+    final subjectError = _submitted
+        ? ClassScheduleDraft.validateSubject(validSubjectId)
         : null;
     final timeError = _submitted
         ? ClassScheduleDraft.validateTimeRange(_startMinutes, _endMinutes)
@@ -192,6 +230,8 @@ class _ClassScheduleFormScreenState
     final dayError = _submitted && _days.isEmpty
         ? 'Select at least one day.'
         : null;
+    final durationMinutes = _endMinutes - _startMinutes;
+    final overlap = _findOverlap(existingSchedules);
 
     return PopScope(
       canPop: !saving,
@@ -208,222 +248,530 @@ class _ClassScheduleFormScreenState
           ],
         ),
         body: SafeArea(
-          child: Align(
-            alignment: Alignment.topCenter,
+          child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 640),
               child: Form(
                 key: _formKey,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (catalogAsync.isLoading && catalog == null)
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 16),
-                          child: LinearProgressIndicator(),
-                        )
-                      else if (catalogAsync.hasError && catalog == null) ...[
-                        const Text('Could not load subjects.'),
-                        TextButton(
-                          onPressed: () =>
-                              ref.invalidate(organizationCatalogProvider),
-                          child: const Text('Try again'),
-                        ),
-                        const SizedBox(height: 16),
-                      ] else ...[
-                        DropdownButtonFormField<int>(
-                          key: ValueKey((
-                            'schedule-subject',
-                            selectedSubjectId,
-                          )),
-                          initialValue: selectedSubjectId,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Subject',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            for (final item in subjects)
-                              DropdownMenuItem(
-                                value: item.id,
-                                child: Text(
-                                  item.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            TaskspaceCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Wrap(
+                                    alignment: WrapAlignment.spaceBetween,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    children: [
+                                      Text(
+                                        'Subject',
+                                        style: theme.textTheme.titleMedium,
+                                      ),
+                                      TextButton.icon(
+                                        onPressed: saving || catalog == null
+                                            ? null
+                                            : () => _createSubject(subjects),
+                                        icon: const Icon(Icons.add, size: 16),
+                                        label: const Text('New subject'),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  if (catalogState.isLoading)
+                                    const LinearProgressIndicator()
+                                  else if (catalogState.hasError)
+                                    TextButton(
+                                      onPressed: () => ref.invalidate(
+                                        organizationCatalogProvider,
+                                      ),
+                                      child: const Text(
+                                        'Could not load subjects. Try again',
+                                      ),
+                                    )
+                                  else
+                                    TaskspaceDropdownField<int>(
+                                      fieldKey: ValueKey((
+                                        'schedule-subject',
+                                        validSubjectId,
+                                        subjects.length,
+                                      )),
+                                      value: validSubjectId,
+                                      decoration: InputDecoration(
+                                        hintText: subjects.isEmpty
+                                            ? 'Add a subject first'
+                                            : 'Select subject',
+                                        errorText: subjectError,
+                                      ),
+                                      items: [
+                                        for (final item in subjects)
+                                          DropdownMenuItem(
+                                            value: item.id,
+                                            child: Row(
+                                              children: [
+                                                Container(
+                                                  width: 8,
+                                                  height: 8,
+                                                  decoration: BoxDecoration(
+                                                    color: tokens.subjectColor(
+                                                      item.id,
+                                                    ),
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Text(
+                                                    item.name,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                      onChanged: saving || subjects.isEmpty
+                                          ? null
+                                          : (value) => setState(
+                                              () => _subjectId = value,
+                                            ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            TaskspaceCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    'Schedule',
+                                    style: theme.textTheme.titleMedium,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    _isEditing ? 'Day' : 'Meeting days',
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          color: theme
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (final day in Weekday.values)
+                                        _DayTile(
+                                          key: ValueKey(
+                                            'schedule-day-${day.name}',
+                                          ),
+                                          label: day.shortLabel,
+                                          selected: _days.contains(day),
+                                          enabled: !saving,
+                                          onTap: () {
+                                            HapticFeedback.selectionClick();
+                                            setState(() {
+                                              if (_isEditing) {
+                                                _days = {day};
+                                              } else if (!_days.remove(day)) {
+                                                _days.add(day);
+                                              }
+                                            });
+                                          },
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    dayError ?? _repeatSummary(),
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: dayError != null
+                                          ? theme.colorScheme.error
+                                          : theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  ResponsiveActionRow(
+                                    first: _TimeFieldCard(
+                                      key: const Key('schedule-start-time'),
+                                      label: 'START TIME',
+                                      value: formatScheduleTime(
+                                        context,
+                                        _startMinutes,
+                                      ),
+                                      onTap: saving ? null : _pickStartTime,
+                                    ),
+                                    second: _TimeFieldCard(
+                                      key: const Key('schedule-end-time'),
+                                      label: 'END TIME',
+                                      value: formatScheduleTime(
+                                        context,
+                                        _endMinutes,
+                                      ),
+                                      onTap: saving ? null : _pickEndTime,
+                                    ),
+                                  ),
+                                  if (timeError != null) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      timeError,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: theme.colorScheme.error,
+                                          ),
+                                    ),
+                                  ] else if (durationMinutes > 0) ...[
+                                    const SizedBox(height: 10),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: StatusPill(
+                                        label:
+                                            'Duration: ${formatDurationMinutes(durationMinutes)}',
+                                        backgroundColor: tokens.subtleSurface,
+                                        foregroundColor:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                  if (overlap != null) ...[
+                                    const SizedBox(height: 10),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: tokens.warningBg,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.info_outline,
+                                            size: 16,
+                                            color: tokens.warningFg,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              'Overlaps with ${overlap.subjectName} '
+                                              '(${overlap.day.shortLabel}, '
+                                              '${formatScheduleTimeRange(context, overlap.startMinutes, overlap.endMinutes)})',
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color: tokens.warningFg,
+                                                  ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            TaskspaceCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    'Location',
+                                    style: theme.textTheme.titleMedium,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextFormField(
+                                    key: const ValueKey('schedule-location'),
+                                    controller: _location,
+                                    enabled: !saving,
+                                    textCapitalization:
+                                        TextCapitalization.sentences,
+                                    decoration: const InputDecoration(
+                                      hintText: 'Room, building, or online',
+                                      prefixIcon: Icon(
+                                        Icons.meeting_room_outlined,
+                                        size: 19,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            TaskspaceCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: theme
+                                              .colorScheme
+                                              .primaryContainer,
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.notifications_active_outlined,
+                                          size: 19,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Class reminder',
+                                              style: theme.textTheme.titleSmall,
+                                            ),
+                                            if (_reminderMinutesBefore != null)
+                                              Text(
+                                                formatReminderOffset(
+                                                  _reminderMinutesBefore,
+                                                  atZeroLabel: 'At class time',
+                                                ),
+                                                style: theme.textTheme.bodySmall
+                                                    ?.copyWith(
+                                                      color: theme
+                                                          .colorScheme
+                                                          .onSurfaceVariant,
+                                                    ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      Switch(
+                                        value: _reminderMinutesBefore != null,
+                                        onChanged: saving
+                                            ? null
+                                            : (enabled) => setState(() {
+                                                _reminderMinutesBefore = enabled
+                                                    ? 15
+                                                    : null;
+                                              }),
+                                      ),
+                                    ],
+                                  ),
+                                  if (_reminderMinutesBefore != null) ...[
+                                    const SizedBox(height: 12),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        for (final minutes
+                                            in classReminderPresets)
+                                          ChoiceChip(
+                                            showCheckmark: false,
+                                            label: Text(
+                                              formatReminderChip(minutes),
+                                            ),
+                                            selected:
+                                                _reminderMinutesBefore ==
+                                                minutes,
+                                            onSelected: saving
+                                                ? null
+                                                : (_) => setState(
+                                                    () =>
+                                                        _reminderMinutesBefore =
+                                                            minutes,
+                                                  ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (_saveAttempted && actionState.hasError) ...[
+                              const SizedBox(height: 14),
+                              Text(
+                                'Could not save the class. Try again.',
+                                style: TextStyle(
+                                  color: theme.colorScheme.error,
                                 ),
                               ),
+                            ],
                           ],
-                          validator: ClassScheduleDraft.validateSubject,
-                          onChanged: saving
-                              ? null
-                              : (value) => setState(() => _subjectId = value),
                         ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: saving
-                                ? null
-                                : () => _createSubject(subjects),
-                            icon: const Icon(Icons.add, size: 18),
-                            label: const Text('New subject'),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 16),
-                      Text(
-                        _isEditing ? 'Day' : 'Days',
-                        style: theme.textTheme.titleMedium,
                       ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                    ),
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                      child: Row(
                         children: [
-                          for (final day in Weekday.values)
-                            FilterChip(
-                              key: ValueKey('schedule-day-${day.name}'),
-                              label: Text(day.shortLabel),
-                              selected: _days.contains(day),
-                              onSelected: saving
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: saving ? null : () => context.pop(),
+                              child: const Text('Cancel'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: saving || catalog == null
                                   ? null
-                                  : (selected) => setState(() {
-                                      if (_isEditing) {
-                                        _days = {day};
-                                      } else if (selected) {
-                                        _days = {..._days, day};
-                                      } else {
-                                        _days = {..._days}..remove(day);
-                                      }
-                                    }),
-                            ),
-                        ],
-                      ),
-                      if (dayError != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          dayError,
-                          style: TextStyle(color: theme.colorScheme.error),
-                        ),
-                      ],
-                      const SizedBox(height: 24),
-                      Text('Class time', style: theme.textTheme.titleMedium),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          OutlinedButton.icon(
-                            key: const Key('schedule-start-time'),
-                            onPressed: saving ? null : _pickStartTime,
-                            icon: const Icon(Icons.schedule),
-                            label: Text(
-                              'Start: ${formatScheduleTime(context, _startMinutes)}',
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            key: const Key('schedule-end-time'),
-                            onPressed: saving ? null : _pickEndTime,
-                            icon: const Icon(Icons.schedule_outlined),
-                            label: Text(
-                              'End: ${formatScheduleTime(context, _endMinutes)}',
+                                  : _save,
+                              icon: saving
+                                  ? const SizedBox.square(
+                                      dimension: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.check, size: 18),
+                              label: Text(saving ? 'Saving…' : 'Save'),
                             ),
                           ),
                         ],
                       ),
-                      if (timeError != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          timeError,
-                          style: TextStyle(color: theme.colorScheme.error),
-                        ),
-                      ],
-                      const SizedBox(height: 24),
-                      TextFormField(
-                        key: const ValueKey('schedule-location'),
-                        controller: _location,
-                        enabled: !saving,
-                        decoration: const InputDecoration(
-                          labelText: 'Location (optional)',
-                          hintText: 'e.g. Room 302 or Online',
-                          border: OutlineInputBorder(),
-                        ),
-                        textCapitalization: TextCapitalization.sentences,
-                        textInputAction: TextInputAction.done,
-                      ),
-                      const SizedBox(height: 24),
-                      DropdownButtonFormField<int?>(
-                        key: ValueKey((
-                          'schedule-reminder',
-                          _reminderMinutesBefore,
-                        )),
-                        initialValue: _reminderMinutesBefore,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Reminder',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          const DropdownMenuItem<int?>(
-                            value: null,
-                            child: Text('No reminder'),
-                          ),
-                          for (final minutes in classReminderPresets)
-                            DropdownMenuItem<int?>(
-                              value: minutes,
-                              child: Text(
-                                formatReminderOffset(
-                                  minutes,
-                                  atZeroLabel: 'At class time',
-                                ),
-                              ),
-                            ),
-                          if (_reminderMinutesBefore != null &&
-                              !classReminderPresets.contains(
-                                _reminderMinutesBefore,
-                              ))
-                            DropdownMenuItem<int?>(
-                              value: _reminderMinutesBefore,
-                              child: Text(
-                                formatReminderOffset(
-                                  _reminderMinutesBefore,
-                                  atZeroLabel: 'At class time',
-                                ),
-                              ),
-                            ),
-                        ],
-                        onChanged: saving
-                            ? null
-                            : (value) => setState(
-                                () => _reminderMinutesBefore = value,
-                              ),
-                      ),
-                      if (_saveAttempted && actionState.hasError) ...[
-                        const SizedBox(height: 16),
-                        Text(
-                          'Could not save the class schedule. Try again.',
-                          style: TextStyle(color: theme.colorScheme.error),
-                        ),
-                      ],
-                      const SizedBox(height: 24),
-                      FilledButton(
-                        onPressed: saving || catalog == null ? null : _save,
-                        child: Text(
-                          saving
-                              ? 'Saving…'
-                              : _isEditing
-                              ? 'Save changes'
-                              : 'Add class',
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _DayTile extends StatelessWidget {
+  const _DayTile({
+    required this.label,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
+    return Material(
+      color: selected ? theme.colorScheme.primary : tokens.subtleSurface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: enabled ? onTap : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 46, minHeight: 50),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: selected
+                        ? theme.colorScheme.onPrimary
+                        : theme.colorScheme.onSurface,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  width: 4,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? theme.colorScheme.onPrimary
+                        : Colors.transparent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TimeFieldCard extends StatelessWidget {
+  const _TimeFieldCard({
+    required this.label,
+    required this.value,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
+    return TaskspaceCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      radius: 14,
+      backgroundColor: tokens.subtleSurface,
+      borderColor: tokens.cardBorder,
+      onTap: onTap,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(
+            Icons.schedule_rounded,
+            size: 18,
+            color: theme.colorScheme.primary,
+          ),
+        ],
       ),
     );
   }

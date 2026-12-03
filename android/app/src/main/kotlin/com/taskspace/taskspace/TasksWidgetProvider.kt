@@ -20,10 +20,10 @@ class TasksWidgetProvider : HomeWidgetProvider() {
         widgetData: SharedPreferences,
     ) {
         val rowIds = listOf(
-            WidgetRowIds(R.id.tasks_item_1, R.id.tasks_item_1_title, R.id.tasks_item_1_meta),
-            WidgetRowIds(R.id.tasks_item_2, R.id.tasks_item_2_title, R.id.tasks_item_2_meta),
-            WidgetRowIds(R.id.tasks_item_3, R.id.tasks_item_3_title, R.id.tasks_item_3_meta),
-            WidgetRowIds(R.id.tasks_item_4, R.id.tasks_item_4_title, R.id.tasks_item_4_meta),
+            WidgetRowIds(R.id.tasks_item_1, R.id.tasks_item_1_title, R.id.tasks_item_1_meta, R.id.tasks_item_1_badge),
+            WidgetRowIds(R.id.tasks_item_2, R.id.tasks_item_2_title, R.id.tasks_item_2_meta, R.id.tasks_item_2_badge),
+            WidgetRowIds(R.id.tasks_item_3, R.id.tasks_item_3_title, R.id.tasks_item_3_meta, R.id.tasks_item_3_badge),
+            WidgetRowIds(R.id.tasks_item_4, R.id.tasks_item_4_title, R.id.tasks_item_4_meta, R.id.tasks_item_4_badge),
         )
 
         val nowMs = System.currentTimeMillis()
@@ -56,6 +56,7 @@ class TasksWidgetProvider : HomeWidgetProvider() {
         val dateFormat = SimpleDateFormat(timePattern, Locale.getDefault())
         val secondaryColor = context.getColor(R.color.widget_text_secondary)
         val errorColor = context.getColor(R.color.widget_error)
+        val softBadgeFg = context.getColor(R.color.widget_badge_soft_fg)
         val launchIntent = WidgetSupport.launchAppIntent(context, "tasks")
 
         for (appWidgetId in appWidgetIds) {
@@ -78,18 +79,20 @@ class TasksWidgetProvider : HomeWidgetProvider() {
                     val hasDue = !item.isNull("dueEpochMs")
                     val dueMs = if (hasDue) item.optLong("dueEpochMs") else 0L
                     val isOverdue = hasDue && dueMs < nowMs
+                    val isHigh = priority.equals("High", ignoreCase = true)
 
                     val metaParts = mutableListOf<String>()
+                    if (subject.isNotEmpty()) metaParts.add(subject)
                     if (hasDue) {
-                        val formattedDue = dateFormat.format(Date(dueMs))
-                        metaParts.add(if (isOverdue) "Overdue · $formattedDue" else formattedDue)
+                        metaParts.add(dateFormat.format(Date(dueMs)))
                     } else {
                         metaParts.add("No deadline")
                     }
-                    if (subject.isNotEmpty()) {
-                        metaParts.add(subject)
-                    } else if (priority.isNotEmpty()) {
-                        metaParts.add("$priority priority")
+
+                    val badge = when {
+                        isOverdue -> "OVERDUE"
+                        isHigh -> "PRIORITY"
+                        else -> null
                     }
 
                     WidgetSupport.bindRow(
@@ -98,6 +101,10 @@ class TasksWidgetProvider : HomeWidgetProvider() {
                         title = title,
                         meta = metaParts.joinToString(" · "),
                         metaColor = if (isOverdue) errorColor else secondaryColor,
+                        highlighted = isOverdue || isHigh,
+                        badgeText = badge,
+                        badgeBackgroundRes = R.drawable.widget_badge_soft,
+                        badgeTextColor = softBadgeFg,
                     )
                 }
                 WidgetSupport.hideRemainingRows(views, rowIds, visibleCount)

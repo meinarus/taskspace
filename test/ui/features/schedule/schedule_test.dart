@@ -55,7 +55,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> launch(WidgetTester tester, {bool largeText = false}) async {
+  Future<void> launchClasses(
+    WidgetTester tester, {
+    bool largeText = false,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -84,23 +87,24 @@ void main() {
         matching: find.text('Schedule'),
       ),
     );
+    await tap(tester, find.text('Classes'));
   }
 
   testWidgets(
     'Shows empty state, creates multi-day class with inline subject, edits, and deletes',
     (tester) async {
-      await launch(tester);
+      await launchClasses(tester);
       expect(find.text('No classes scheduled yet'), findsOneWidget);
 
-      await tap(tester, find.text('Add class'));
+      await tap(tester, find.text('Add class').first);
       // Submitting without a subject shows validation without saving.
-      await tap(tester, find.widgetWithText(FilledButton, 'Add class'));
+      await tap(tester, find.text('Save'));
       expect(find.text('Select a subject.'), findsOneWidget);
       expect(schedules.records, isEmpty);
 
       await tap(tester, find.text('New subject'));
       await tester.enterText(find.byType(TextFormField).last, 'Algorithms');
-      await tap(tester, find.text('Save'));
+      await tap(tester, find.text('Save').last);
 
       // Default day is Monday; also select Wednesday.
       await tap(tester, find.byKey(const ValueKey('schedule-day-wednesday')));
@@ -108,7 +112,7 @@ void main() {
         find.byKey(const ValueKey('schedule-location')),
         'Room 402',
       );
-      await tap(tester, find.widgetWithText(FilledButton, 'Add class'));
+      await tap(tester, find.text('Save'));
 
       expect(schedules.records, hasLength(2));
       expect(find.text('Monday'), findsOneWidget);
@@ -123,7 +127,7 @@ void main() {
         find.byKey(const ValueKey('schedule-location')),
         'Lab 105',
       );
-      await tap(tester, find.text('Save changes'));
+      await tap(tester, find.text('Save'));
 
       expect(find.text('Wednesday'), findsNothing);
       expect(find.text('Friday'), findsOneWidget);
@@ -132,11 +136,11 @@ void main() {
       // Delete Friday entry (cancel first, then confirm).
       await tap(tester, find.text('Algorithms').last);
       await tap(tester, find.byTooltip('Delete class'));
-      await tap(tester, find.text('Cancel'));
+      await tap(tester, find.widgetWithText(TextButton, 'Cancel'));
       expect(schedules.records, hasLength(2));
 
       await tap(tester, find.byTooltip('Delete class'));
-      await tap(tester, find.text('Delete'));
+      await tap(tester, find.widgetWithText(FilledButton, 'Delete'));
       expect(schedules.records, hasLength(1));
       expect(find.text('Friday'), findsNothing);
     },
@@ -146,13 +150,13 @@ void main() {
     'Rejects invalid time range when end time is not after start time',
     (tester) async {
       await organization.create(OrganizationKind.subject, 'Physics');
-      await launch(tester);
-      await tap(tester, find.text('Add class'));
+      await launchClasses(tester);
+      await tap(tester, find.text('Add class').first);
 
       await tap(tester, find.byType(DropdownButtonFormField<int>));
       await tap(tester, find.text('Physics').last);
 
-      // Pick start time 11:00 AM while end time is 10:00 AM.
+      // Pick start time 11:00 AM while end time is 10:30 AM.
       await tap(tester, find.byKey(const Key('schedule-start-time')));
       await tap(tester, find.byTooltip('Switch to text input mode'));
       final timeFields = find.descendant(
@@ -163,7 +167,7 @@ void main() {
       await tester.enterText(timeFields.last, '00');
       await tap(tester, find.text('OK'));
 
-      await tap(tester, find.widgetWithText(FilledButton, 'Add class'));
+      await tap(tester, find.text('Save'));
       expect(find.text('End time must be after start time.'), findsOneWidget);
       expect(schedules.records, isEmpty);
     },
@@ -191,7 +195,7 @@ void main() {
       ),
     ]);
 
-    await launch(tester, largeText: true);
+    await launchClasses(tester, largeText: true);
     expect(find.text('Software Engineering 2 Lecture and Lab'), findsOneWidget);
     await tap(tester, find.text('Software Engineering 2 Lecture and Lab'));
     expect(find.text('Edit class'), findsOneWidget);
@@ -202,20 +206,18 @@ void main() {
     'Configures class schedule reminder, displays it, and syncs or cancels notifications',
     (tester) async {
       await organization.create(OrganizationKind.subject, 'Operating Systems');
-      await launch(tester);
-      await tap(tester, find.text('Add class'));
+      await launchClasses(tester);
+      await tap(tester, find.text('Add class').first);
 
       await tap(tester, find.byType(DropdownButtonFormField<int>));
       await tap(tester, find.text('Operating Systems').last);
 
-      await tap(tester, find.byType(DropdownButtonFormField<int?>));
-      await tap(tester, find.text('15 minutes before').last);
-
-      await tap(tester, find.widgetWithText(FilledButton, 'Add class'));
+      await tap(tester, find.byType(Switch));
+      await tap(tester, find.text('Save'));
 
       expect(schedules.records, hasLength(1));
       expect(schedules.records.values.single.reminderMinutesBefore, 15);
-      expect(find.text('Reminder: 15 minutes before'), findsOneWidget);
+      expect(find.text('15m'), findsOneWidget);
       expect(reminderScheduler.syncedSchedules, hasLength(1));
       expect(
         reminderScheduler.syncedSchedules.single.reminderMinutesBefore,
@@ -223,12 +225,11 @@ void main() {
       );
 
       await tap(tester, find.text('Operating Systems'));
-      await tap(tester, find.byType(DropdownButtonFormField<int?>));
-      await tap(tester, find.text('No reminder').last);
-      await tap(tester, find.text('Save changes'));
+      await tap(tester, find.byType(Switch));
+      await tap(tester, find.text('Save'));
 
       expect(schedules.records.values.single.reminderMinutesBefore, isNull);
-      expect(find.text('Reminder: 15 minutes before'), findsNothing);
+      expect(find.text('15m'), findsNothing);
       expect(
         reminderScheduler.syncedSchedules.last.reminderMinutesBefore,
         isNull,

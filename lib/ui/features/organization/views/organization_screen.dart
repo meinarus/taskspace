@@ -3,31 +3,40 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/task_organization.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/surface_widgets.dart';
 import '../view_models/organization_providers.dart';
 
 class OrganizationScreen extends StatelessWidget {
-  const OrganizationScreen({super.key});
+  const OrganizationScreen({this.initialKind, super.key});
+
+  final OrganizationKind? initialKind;
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: OrganizationKind.values.length,
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Organize tasks'),
-        bottom: TabBar(
-          isScrollable: true,
-          tabs: OrganizationKind.values
-              .map((kind) => Tab(text: kind.heading))
+  Widget build(BuildContext context) {
+    final initialIndex = initialKind == null
+        ? 0
+        : OrganizationKind.values.indexOf(initialKind!);
+    return DefaultTabController(
+      length: OrganizationKind.values.length,
+      initialIndex: initialIndex,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Organization'),
+          bottom: TabBar(
+            tabs: OrganizationKind.values
+                .map((kind) => Tab(text: kind.heading))
+                .toList(),
+          ),
+        ),
+        body: TabBarView(
+          children: OrganizationKind.values
+              .map((kind) => _GroupList(kind: kind))
               .toList(),
         ),
       ),
-      body: TabBarView(
-        children: OrganizationKind.values
-            .map((kind) => _GroupList(kind: kind))
-            .toList(),
-      ),
-    ),
-  );
+    );
+  }
 }
 
 class _GroupList extends ConsumerWidget {
@@ -54,6 +63,10 @@ class _GroupList extends ConsumerWidget {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),
@@ -99,58 +112,94 @@ class _GroupList extends ConsumerWidget {
                 child: catalog.when(
                   data: (catalog) {
                     final items = catalog.ofKind(kind);
+                    final tokens = TaskspaceColors.of(context);
                     if (items.isEmpty) {
                       return Center(
-                        child: Padding(
+                        child: SingleChildScrollView(
                           padding: const EdgeInsets.all(24),
-                          child: Text(
-                            'No ${kind.heading.toLowerCase()} yet.',
-                            textAlign: TextAlign.center,
+                          child: TaskspaceEmptyCard(
+                            icon: switch (kind) {
+                              OrganizationKind.subject => Icons.book_outlined,
+                              OrganizationKind.folder => Icons.folder_outlined,
+                              OrganizationKind.label => Icons.sell_outlined,
+                            },
+                            title: 'No ${kind.heading.toLowerCase()} yet.',
                           ),
                         ),
                       );
                     }
-                    return ListView.separated(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: items.length,
-                      separatorBuilder: (context, index) =>
-                          const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final item = items[index];
-                        return ListTile(
-                          title: Text(
-                            item.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          onTap: () => context.push(
-                            '/organization/${kind.name}/${item.id}',
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
+                    return ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                      children: [
+                        TaskspaceCard(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Column(
                             children: [
-                              IconButton(
-                                tooltip: 'Rename ${item.name}',
-                                icon: const Icon(Icons.edit_outlined),
-                                onPressed: busy
-                                    ? null
-                                    : () => showOrganizationEditor(
-                                        context,
-                                        kind,
-                                        item: item,
+                              for (var i = 0; i < items.length; i++) ...[
+                                if (i > 0)
+                                  const Divider(indent: 16, endIndent: 16),
+                                ListTile(
+                                  leading: kind == OrganizationKind.subject
+                                      ? Container(
+                                          width: 10,
+                                          height: 10,
+                                          decoration: BoxDecoration(
+                                            color: tokens.subjectColor(
+                                              items[i].id,
+                                            ),
+                                            shape: BoxShape.circle,
+                                          ),
+                                        )
+                                      : Icon(
+                                          kind == OrganizationKind.folder
+                                              ? Icons.folder_outlined
+                                              : Icons.sell_outlined,
+                                          size: 20,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                        ),
+                                  title: Text(
+                                    items[i].name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onTap: () => context.push(
+                                    '/organization/${kind.name}/${items[i].id}',
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Rename ${items[i].name}',
+                                        icon: const Icon(Icons.edit_outlined),
+                                        onPressed: busy
+                                            ? null
+                                            : () => showOrganizationEditor(
+                                                context,
+                                                kind,
+                                                item: items[i],
+                                              ),
                                       ),
-                              ),
-                              IconButton(
-                                tooltip: 'Delete ${item.name}',
-                                icon: const Icon(Icons.delete_outline),
-                                onPressed: busy
-                                    ? null
-                                    : () => _delete(context, ref, item),
-                              ),
+                                      IconButton(
+                                        tooltip: 'Delete ${items[i].name}',
+                                        icon: const Icon(Icons.delete_outline),
+                                        onPressed: busy
+                                            ? null
+                                            : () => _delete(
+                                                context,
+                                                ref,
+                                                items[i],
+                                              ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
-                        );
-                      },
+                        ),
+                      ],
                     );
                   },
                   loading: () =>

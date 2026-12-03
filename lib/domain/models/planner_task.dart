@@ -72,6 +72,7 @@ class TaskDraft {
     required this.title,
     this.notes = '',
     this.dueAt,
+    this.doAt,
     this.priority = TaskPriority.medium,
     this.subjectId,
     this.folderId,
@@ -83,6 +84,7 @@ class TaskDraft {
   final String title;
   final String notes;
   final DateTime? dueAt;
+  final DateTime? doAt;
   final TaskPriority priority;
   final int? subjectId;
   final int? folderId;
@@ -114,6 +116,7 @@ class PlannerTask {
     required this.title,
     required this.notes,
     required this.dueAt,
+    this.doAt,
     required this.priority,
     required this.isCompleted,
     required this.createdAt,
@@ -136,6 +139,7 @@ class PlannerTask {
   final String title;
   final String notes;
   final DateTime? dueAt;
+  final DateTime? doAt;
   final TaskPriority priority;
   final bool isCompleted;
   final DateTime createdAt;

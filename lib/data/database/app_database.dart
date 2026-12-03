@@ -26,6 +26,7 @@ class Tasks extends Table {
   TextColumn get title => text().withLength(min: 1)();
   TextColumn get notes => text().withDefault(const Constant(''))();
   DateTimeColumn get dueAt => dateTime().nullable()();
+  DateTimeColumn get doAt => dateTime().nullable()();
   IntColumn get priority => intEnum<TaskPriority>()();
   BoolColumn get isCompleted => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime()();
@@ -84,7 +85,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -128,6 +129,9 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 7) {
           await migrator.addColumn(tasks, tasks.brightspaceSourceNotes);
+        }
+        if (from < 8) {
+          await migrator.addColumn(tasks, tasks.doAt);
         }
       });
     },
