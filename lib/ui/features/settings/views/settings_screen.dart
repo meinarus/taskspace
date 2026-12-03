@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/app_preferences.dart';
 import '../../../../domain/models/brightspace_account.dart';
+import '../../../../domain/models/brightspace_coursework.dart';
 import '../../../../domain/models/planner_task.dart';
 import '../../../../domain/models/task_organization.dart';
 import '../../../core/theme/app_theme.dart';
@@ -130,6 +131,34 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
+  String _brightspaceStatusSubtitle(
+    BuildContext context,
+    BrightspaceAccount? account,
+    BrightspaceSyncSummary? summary,
+    bool syncing,
+  ) {
+    if (account == null) {
+      return 'Connect to import assignments and quizzes';
+    }
+    if (syncing) return 'Syncing coursework…';
+    if (account.needsReconnect) return 'Session expired';
+    if (summary != null) {
+      final time = formatDeadline(context, summary.syncedAt);
+      if (summary.importedCount == 0 && summary.updatedCount == 0) {
+        return 'Up to date · $time';
+      }
+      final parts = <String>[
+        if (summary.importedCount > 0) '${summary.importedCount} new',
+        if (summary.updatedCount > 0) '${summary.updatedCount} updated',
+      ];
+      return 'Synced ${parts.join(', ')} · $time';
+    }
+    if (account.lastSyncedAt != null) {
+      return 'Last synced · ${formatDeadline(context, account.lastSyncedAt)}';
+    }
+    return 'Not synced yet';
+  }
+
   void _showFeedback(BuildContext context, BackupFeedback? feedback) {
     if (feedback == null || !context.mounted) return;
     ScaffoldMessenger.of(context)
@@ -154,6 +183,7 @@ class SettingsScreen extends ConsumerWidget {
         .watch(brightspaceAccountProvider)
         .asData
         ?.value;
+    final brightspaceSummary = ref.watch(brightspaceSyncSummaryProvider);
     final brightspaceBusy =
         ref.watch(brightspaceActionsProvider).isLoading ||
         ref.watch(brightspaceAutoSyncingProvider);
@@ -207,55 +237,89 @@ class SettingsScreen extends ConsumerWidget {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
                           color: tokens.subtleSurface,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: brightspaceAccount == null
-                                    ? theme.colorScheme.outline
-                                    : brightspaceAccount.needsReconnect
-                                    ? theme.colorScheme.error
-                                    : tokens.successFg,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    brightspaceAccount == null
-                                        ? 'Not connected'
-                                        : brightspaceAccount.needsReconnect
-                                        ? 'Reconnect needed'
-                                        : brightspaceAccount.displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleSmall,
-                                  ),
-                                  Text(
-                                    brightspaceAccount == null
-                                        ? 'Connect to import assignments and quizzes'
-                                        : brightspaceAccount.origin,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: theme.colorScheme.onSurfaceVariant,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Row(
+                                  children: [
+                                    if (brightspaceAccount != null &&
+                                        brightspaceBusy)
+                                      SizedBox.square(
+                                        dimension: 12,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                      )
+                                    else
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          color: brightspaceAccount == null
+                                              ? theme.colorScheme.outline
+                                              : brightspaceAccount
+                                                    .needsReconnect
+                                              ? theme.colorScheme.error
+                                              : tokens.successFg,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            brightspaceAccount == null
+                                                ? 'Not connected'
+                                                : brightspaceAccount
+                                                      .needsReconnect
+                                                ? 'Reconnect needed'
+                                                : brightspaceAccount
+                                                      .displayName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.titleSmall,
+                                          ),
+                                          Text(
+                                            _brightspaceStatusSubtitle(
+                                              context,
+                                              brightspaceAccount,
+                                              brightspaceSummary,
+                                              brightspaceBusy,
+                                            ),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color:
+                                                      brightspaceAccount
+                                                              ?.needsReconnect ==
+                                                          true
+                                                      ? theme.colorScheme.error
+                                                      : theme
+                                                            .colorScheme
+                                                            .onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                              if (brightspaceAccount != null && brightspaceBusy)
+                                const LinearProgressIndicator(minHeight: 2),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),

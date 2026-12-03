@@ -5,9 +5,11 @@ import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/app_preferences.dart';
+import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/class_schedule.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/ui/features/brightspace/view_models/brightspace_providers.dart';
 
 import '../../../support/brightspace_fakes.dart';
 import '../../../support/fake_backup_services.dart';
@@ -206,6 +208,40 @@ void main() {
 
       expect(find.text('Brightspace address'), findsNothing);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Brightspace card in Settings displays live syncing state and sync summary',
+    (tester) async {
+      await brightspace.connect('https://school.example', testCredentials);
+      await brightspace.saveSelection({'101'});
+      api.courseworkItems = [
+        const BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '301',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Lab 5',
+        ),
+      ];
+
+      await launchSettings(tester);
+      // Cold launch auto-sync imported 1 task and shows summary in Settings card.
+      expect(find.textContaining('Synced 1 new'), findsOneWidget);
+
+      // While auto-sync is in progress, card shows progress bar and syncing text.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskspaceApp)),
+      );
+      container.read(brightspaceAutoSyncingProvider.notifier).setSyncing(true);
+      await tester.pump();
+      expect(find.text('Syncing coursework…'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      container.read(brightspaceAutoSyncingProvider.notifier).setSyncing(false);
+      await tester.pumpAndSettle();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
     },
   );
 
