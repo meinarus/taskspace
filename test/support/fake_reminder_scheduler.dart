@@ -7,6 +7,8 @@ class FakeReminderScheduler implements ReminderScheduler {
   final List<int> cancelledTaskIds = [];
   final List<ClassScheduleEntry> syncedSchedules = [];
   final List<int> cancelledScheduleIds = [];
+  int reconnectNotificationsShown = 0;
+  int reconnectNotificationsCancelled = 0;
   int resyncCount = 0;
 
   @override
@@ -27,6 +29,16 @@ class FakeReminderScheduler implements ReminderScheduler {
   @override
   Future<void> cancelScheduleReminder(int scheduleId) async {
     cancelledScheduleIds.add(scheduleId);
+  }
+
+  @override
+  Future<void> showBrightspaceReconnectNotification() async {
+    reconnectNotificationsShown++;
+  }
+
+  @override
+  Future<void> cancelBrightspaceReconnectNotification() async {
+    reconnectNotificationsCancelled++;
   }
 
   @override

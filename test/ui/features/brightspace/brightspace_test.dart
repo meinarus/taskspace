@@ -712,4 +712,47 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Cold app launch auto-syncs even if lastSyncedAt was just recorded',
+    (tester) async {
+      await connect();
+      await repository.saveSelection({'101'});
+      await repository.recordSync(DateTime.now());
+      api.courseworkItems = [
+        const BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Software Engineering 2',
+          itemId: '777',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Fresh Cold-Launch Assignment',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            taskRepositoryProvider.overrideWithValue(tasks),
+            organizationRepositoryProvider.overrideWithValue(organization),
+            schedulesProvider.overrideWith((ref) => Stream.value(const [])),
+            brightspaceRepositoryProvider.overrideWithValue(repository),
+            brightspaceBrowserSessionProvider.overrideWithValue(browser),
+            brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
+            reminderSchedulerProvider.overrideWithValue(reminders),
+          ],
+          child: const TaskspaceApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Tasks'),
+        ),
+      );
+
+      expect(find.text('Fresh Cold-Launch Assignment'), findsOneWidget);
+    },
+  );
 }

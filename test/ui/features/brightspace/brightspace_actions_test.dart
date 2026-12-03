@@ -1,15 +1,30 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
+import 'package:taskspace/data/services/brightspace_sync_scheduler.dart';
+import 'package:taskspace/domain/models/app_preferences.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/brightspace/view_models/brightspace_providers.dart';
 
 import '../../../support/brightspace_fakes.dart';
+import '../../../support/fake_reminder_scheduler.dart';
 import '../../../support/memory_organization_repository.dart';
+import '../../../support/memory_preferences_repository.dart';
 import '../../../support/memory_task_repository.dart';
+
+class _ThrowingBrightspaceSyncScheduler implements BrightspaceSyncScheduler {
+  @override
+  Future<void> configure({required bool enabled, required bool hasCourses}) =>
+      Future.error(PlatformException(code: 'workmanager_error'));
+
+  @override
+  Future<void> cancel() =>
+      Future.error(PlatformException(code: 'workmanager_error'));
+}
 
 void main() {
   test('Login validates before saving, cancellation leaves the previous connection intact, and reconnect preserves choices', () async {
@@ -157,7 +172,7 @@ void main() {
     final initial = await actions.autoSync();
     expect(initial?.importedCount, 1);
 
-    // Subsequent auto-sync within 15 minutes is throttled unless forced.
+    // Subsequent auto-sync within cooldown is throttled unless forced.
     api.courseworkItems = [
       const BrightspaceCourseworkItem(
         courseId: '101',
@@ -195,10 +210,11 @@ void main() {
     api.failure = const BrightspaceException(BrightspaceFailure.expired);
     expect(await actions.autoSync(force: true), isNull);
     expect((await repository.readAccount())!.needsReconnect, isTrue);
+    expect(scheduler.cancelCount, 1);
     expect(container.read(brightspaceActionsProvider).hasError, isFalse);
 
     await actions.disconnect();
-    expect(scheduler.cancelCount, 1);
+    expect(scheduler.cancelCount, 2);
   });
 
   test('Selecting or syncing Brightspace courses with no coursework creates subjects without duplicates', () async {
@@ -261,5 +277,99 @@ void main() {
           .map((item) => item.name),
       unorderedEquals(['Software Engineering 2', 'algorithms']),
     );
+  });
+
+  test('Enabling auto-sync, reconnecting, scheduler errors, and expiry alerts work reliably', () async {
+    final storage = MemoryBrightspaceStorage();
+    final api = FakeBrightspaceApi();
+    final repository = BrightspaceRepository(api: api, storage: storage);
+    final tasks = MemoryTaskRepository();
+    final organization = MemoryOrganizationRepository();
+    final preferences = MemoryPreferencesRepository();
+    final reminders = FakeReminderScheduler();
+    addTearDown(tasks.close);
+    addTearDown(organization.close);
+    addTearDown(preferences.close);
+    addTearDown(api.close);
+
+    final container = ProviderContainer(
+      overrides: [
+        brightspaceRepositoryProvider.overrideWithValue(repository),
+        taskRepositoryProvider.overrideWithValue(tasks),
+        organizationRepositoryProvider.overrideWithValue(organization),
+        preferencesRepositoryProvider.overrideWithValue(preferences),
+        reminderSchedulerProvider.overrideWithValue(reminders),
+        brightspaceSyncSchedulerProvider.overrideWithValue(
+          _ThrowingBrightspaceSyncScheduler(),
+        ),
+        brightspaceBrowserSessionProvider.overrideWithValue(
+          FakeBrightspaceBrowserSession(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final actions = container.read(brightspaceActionsProvider.notifier);
+    // Even when WorkManager throws PlatformException, login + save + auto-sync succeed.
+    expect(await actions.finishLogin('https://school.example'), isTrue);
+    expect(await actions.setAutoSyncEnabled(false), isTrue);
+    expect(await actions.saveSelection({'101'}), isTrue);
+
+    api.courseworkItems = [
+      const BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: '201',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Synced On Toggle',
+      ),
+    ];
+
+    // Toggling auto-sync ON must actually execute autoSync after _run finishes.
+    expect(await actions.setAutoSyncEnabled(true), isTrue);
+    await Future<void>.delayed(Duration.zero);
+    await actions.autoSync();
+    expect(tasks.records.values.map((t) => t.title), ['Synced On Toggle']);
+
+    // Expiry during auto-sync triggers reconnect notification when enabled.
+    api.failure = const BrightspaceException(BrightspaceFailure.expired);
+    expect(await actions.autoSync(force: true), isNull);
+    expect(reminders.reconnectNotificationsShown, 1);
+
+    // Reconnecting clears reconnect notification and auto-syncs existing selection.
+    api.failure = null;
+    api.courseworkItems = [
+      const BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: '201',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Synced On Toggle',
+      ),
+      const BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: '202',
+        kind: BrightspaceItemKind.quiz,
+        title: 'Synced After Reconnect',
+      ),
+    ];
+    expect(await actions.finishLogin('https://school.example'), isTrue);
+    await Future<void>.delayed(Duration.zero);
+    await actions.autoSync(force: true);
+    expect(reminders.reconnectNotificationsCancelled, greaterThanOrEqualTo(2));
+    expect(
+      tasks.records.values.map((t) => t.title),
+      containsAll(['Synced On Toggle', 'Synced After Reconnect']),
+    );
+
+    // Expiry does not notify when reconnectNotificationsEnabled is false.
+    await preferences.save(
+      AppPreferences.defaults.copyWith(reconnectNotificationsEnabled: false),
+    );
+    await Future<void>.delayed(Duration.zero);
+    api.failure = const BrightspaceException(BrightspaceFailure.expired);
+    expect(await actions.autoSync(force: true), isNull);
+    expect(reminders.reconnectNotificationsShown, 1);
   });
 }
