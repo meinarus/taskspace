@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 import 'package:workmanager/workmanager.dart';
 
@@ -13,9 +11,11 @@ import '../repositories/drift_organization_repository.dart';
 import '../repositories/drift_schedule_repository.dart';
 import '../repositories/drift_task_repository.dart';
 import '../repositories/organization_repository.dart';
+import '../repositories/preferences_repository.dart';
 import '../repositories/task_repository.dart';
 import 'brightspace_api.dart';
 import 'brightspace_storage.dart';
+import 'brightspace_sync_scheduler.dart';
 import 'home_widget_updater.dart';
 import 'reminder_scheduler.dart';
 
@@ -86,6 +86,7 @@ void brightspaceWorkmanagerDispatcher() {
     WidgetsFlutterBinding.ensureInitialized();
     final api = BrightspaceApi();
     final database = AppDatabase(openDatabase());
+    final reminders = LocalReminderScheduler();
     try {
       final brightspace = BrightspaceRepository(
         api: api,
@@ -97,17 +98,35 @@ void brightspaceWorkmanagerDispatcher() {
       await runBrightspaceCourseworkSync(
         brightspace: brightspace,
         tasks: tasks,
-        reminders: LocalReminderScheduler(),
+        reminders: reminders,
         organization: organization,
         requireAutoSyncEnabled: true,
       );
-      await LocalHomeWidgetUpdater().updateWidgets(
-        tasks: await tasks.watchTasks().first,
-        schedules: await schedules.watchSchedules().first,
-        catalog: await organization.watchCatalog().first,
-      );
+      try {
+        await LocalHomeWidgetUpdater().updateWidgets(
+          tasks: await tasks.watchTasks().first,
+          schedules: await schedules.watchSchedules().first,
+          catalog: await organization.watchCatalog().first,
+        );
+      } catch (_) {
+        // Widget refresh failures should not retry a completed coursework sync.
+      }
       return true;
     } on BrightspaceException catch (error) {
+      if (error.kind == BrightspaceFailure.expired) {
+        final prefsRepo = FilePreferencesRepository();
+        try {
+          final prefs = await prefsRepo.load();
+          if (prefs.reconnectNotificationsEnabled) {
+            await reminders.showBrightspaceReconnectNotification();
+          }
+        } catch (_) {
+          // Ignore notification errors in background isolate.
+        } finally {
+          await prefsRepo.close();
+        }
+        await WorkmanagerBrightspaceSyncScheduler().cancel();
+      }
       // Transient network issues can be retried by WorkManager; expired sessions
       // or storage errors wait until the user opens the app and reconnects.
       return error.kind != BrightspaceFailure.network;
@@ -115,7 +134,7 @@ void brightspaceWorkmanagerDispatcher() {
       return false;
     } finally {
       api.close();
-      unawaited(database.close());
+      await database.close();
     }
   });
 }
