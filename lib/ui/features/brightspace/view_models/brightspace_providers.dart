@@ -6,6 +6,7 @@ import '../../../../app/providers.dart';
 import '../../../../data/services/brightspace_background_sync.dart';
 import '../../../../domain/models/brightspace_account.dart';
 import '../../../../domain/models/brightspace_coursework.dart';
+import '../../../../domain/models/task_organization.dart';
 import '../../tasks/view_models/task_providers.dart';
 
 final brightspaceAccountProvider =
@@ -45,6 +46,7 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
     final account = await ref
         .read(brightspaceRepositoryProvider)
         .connect(origin, credentials);
+    await _ensureSelectedCourseSubjects(account);
     await _configureScheduler(account);
   });
 
@@ -52,6 +54,7 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
     final account = await ref
         .read(brightspaceRepositoryProvider)
         .refreshCourses();
+    await _ensureSelectedCourseSubjects(account);
     await _configureScheduler(account);
   });
 
@@ -59,6 +62,7 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
     final account = await ref
         .read(brightspaceRepositoryProvider)
         .saveSelection(ids);
+    await _ensureSelectedCourseSubjects(account);
     await _configureScheduler(account);
   });
 
@@ -82,6 +86,7 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
         brightspace: ref.read(brightspaceRepositoryProvider),
         tasks: ref.read(taskRepositoryProvider),
         reminders: ref.read(reminderSchedulerProvider),
+        organization: ref.read(organizationRepositoryProvider),
       );
       summary = outcome.summary;
       if (ref.mounted && summary != null) {
@@ -109,6 +114,7 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
         brightspace: brightspace,
         tasks: ref.read(taskRepositoryProvider),
         reminders: ref.read(reminderSchedulerProvider),
+        organization: ref.read(organizationRepositoryProvider),
         requireAutoSyncEnabled: true,
         minInterval: force ? null : autoSyncInterval,
       );
@@ -143,6 +149,14 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
 
   void clearError() {
     if (!state.isLoading) state = const AsyncData(null);
+  }
+
+  Future<void> _ensureSelectedCourseSubjects(BrightspaceAccount account) {
+    final names = account.selectedCourses.map((course) => course.name);
+    if (names.isEmpty) return Future.value();
+    return ref
+        .read(organizationRepositoryProvider)
+        .ensureItems(OrganizationKind.subject, names);
   }
 
   Future<void> _configureScheduler(BrightspaceAccount account) => ref

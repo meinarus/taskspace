@@ -5,12 +5,14 @@ import 'package:workmanager/workmanager.dart';
 
 import '../../domain/models/brightspace_account.dart';
 import '../../domain/models/brightspace_coursework.dart';
+import '../../domain/models/task_organization.dart';
 import '../database/app_database.dart';
 import '../database/database_connection.dart';
 import '../repositories/brightspace_repository.dart';
 import '../repositories/drift_organization_repository.dart';
 import '../repositories/drift_schedule_repository.dart';
 import '../repositories/drift_task_repository.dart';
+import '../repositories/organization_repository.dart';
 import '../repositories/task_repository.dart';
 import 'brightspace_api.dart';
 import 'brightspace_storage.dart';
@@ -28,6 +30,7 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
   required BrightspaceRepository brightspace,
   required TaskRepository tasks,
   required ReminderScheduler reminders,
+  OrganizationRepository? organization,
   DateTime Function()? clock,
   bool requireAutoSyncEnabled = false,
   Duration? minInterval,
@@ -50,6 +53,10 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
   }
 
   final fetched = await brightspace.fetchSelectedCoursework();
+  await organization?.ensureItems(
+    OrganizationKind.subject,
+    account.selectedCourses.map((course) => course.name),
+  );
   final counts = await tasks.syncBrightspaceCoursework(
     fetched.origin,
     fetched.items,
@@ -91,6 +98,7 @@ void brightspaceWorkmanagerDispatcher() {
         brightspace: brightspace,
         tasks: tasks,
         reminders: LocalReminderScheduler(),
+        organization: organization,
         requireAutoSyncEnabled: true,
       );
       await LocalHomeWidgetUpdater().updateWidgets(
