@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 @immutable
@@ -196,9 +197,24 @@ abstract final class AppTheme {
   static final light = _build(Brightness.light);
   static final dark = _build(Brightness.dark);
 
+  static SystemUiOverlayStyle systemOverlayStyleFor(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final tokens = isDark ? TaskspaceColors.dark : TaskspaceColors.light;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: iconBrightness,
+      statusBarBrightness: brightness,
+      systemNavigationBarColor: tokens.card,
+      systemNavigationBarIconBrightness: iconBrightness,
+      systemNavigationBarDividerColor: tokens.cardBorder,
+    );
+  }
+
   static ThemeData _build(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
     final tokens = isDark ? TaskspaceColors.dark : TaskspaceColors.light;
+    final overlayStyle = systemOverlayStyleFor(brightness);
 
     final baseScheme = ColorScheme.fromSeed(
       seedColor: crimson,
@@ -281,6 +297,7 @@ abstract final class AppTheme {
       appBarTheme: AppBarTheme(
         backgroundColor: tokens.canvas,
         foregroundColor: colorScheme.onSurface,
+        systemOverlayStyle: overlayStyle,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
