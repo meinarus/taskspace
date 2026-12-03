@@ -94,9 +94,7 @@ class BrightspaceRepository {
     if (credentials == null) {
       throw const BrightspaceException(BrightspaceFailure.expired);
     }
-    final selectedCourses = stored.account.courses
-        .where((course) => stored.account.selectedCourseIds.contains(course.id))
-        .toList();
+    final selectedCourses = stored.account.selectedCourses;
     if (selectedCourses.isEmpty) {
       return BrightspaceCourseworkResult(
         origin: stored.account.origin,

@@ -79,6 +79,30 @@ class DriftOrganizationRepository implements OrganizationRepository {
       });
 
   @override
+  Future<void> ensureItems(OrganizationKind kind, Iterable<String> names) =>
+      _database.transaction(() async {
+        final table = _table(kind);
+        final existingRows = await _database
+            .customSelect('SELECT name FROM ${table.actualTableName}')
+            .get();
+        final seen = <String>{
+          for (final row in existingRows)
+            row.read<String>('name').trim().toLowerCase(),
+        };
+        for (final rawName in names) {
+          final trimmed = rawName.trim();
+          if (trimmed.isEmpty) continue;
+          final normalized = trimmed.toLowerCase();
+          if (!seen.add(normalized)) continue;
+          await _database.customInsert(
+            'INSERT INTO ${table.actualTableName} (name) VALUES (?)',
+            variables: [Variable<String>(trimmed)],
+            updates: {table},
+          );
+        }
+      });
+
+  @override
   Future<void> rename(OrganizationKind kind, int id, String name) =>
       _database.transaction(() async {
         final trimmed = await _validateName(kind, name, id);
