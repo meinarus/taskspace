@@ -8,6 +8,7 @@ import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/ui/features/brightspace/view_models/brightspace_providers.dart';
 import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 
 import '../../../support/brightspace_fakes.dart';
@@ -753,6 +754,98 @@ void main() {
       );
 
       expect(find.text('Fresh Cold-Launch Assignment'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Import folders card switches By type/Inbox, picks and creates folders, shows shared-folder and removed-folder states, and reconciles stale epochs',
+    (tester) async {
+      await connect();
+      final homeworkId = await organization.create(
+        OrganizationKind.folder,
+        'Homework',
+      );
+      await launch(tester);
+
+      // Default By type view shows lazy autoDefault labels.
+      expect(find.text('Import folders'), findsOneWidget);
+      expect(find.text('Assignments · Created on next sync'), findsOneWidget);
+      expect(find.text('Quizzes · Created on next sync'), findsOneWidget);
+      expect(
+        find.text(
+          'Applies to new imports. Existing tasks stay where you put them.',
+        ),
+        findsOneWidget,
+      );
+
+      // Pick existing Homework folder for Assignments.
+      await tap(
+        tester,
+        find.byKey(const Key('brightspace-folder-assignments')),
+      );
+      expect(find.text('Assignments folder'), findsOneWidget);
+      expect(
+        find.text('Manage or rename folders in Organization'),
+        findsOneWidget,
+      );
+      await tap(
+        tester,
+        find.byKey(Key('brightspace-folder-option-$homeworkId')),
+      );
+      expect(find.text('Homework'), findsOneWidget);
+
+      // Pick the same Homework folder for Quizzes -> shows Shared folder indicator.
+      await tap(tester, find.byKey(const Key('brightspace-folder-quizzes')));
+      await tap(
+        tester,
+        find.byKey(Key('brightspace-folder-option-$homeworkId')),
+      );
+      expect(find.text('Homework · Shared folder'), findsNWidgets(2));
+
+      // Inline + New folder validates blank input cleanly, then creates & selects.
+      await tap(tester, find.byKey(const Key('brightspace-folder-quizzes')));
+      await tap(tester, find.byKey(const Key('brightspace-folder-new-button')));
+      await tap(tester, find.byKey(const Key('brightspace-folder-new-submit')));
+      expect(find.text('Enter a folder name.'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('brightspace-folder-new-input')),
+        'Exams',
+      );
+      await tap(tester, find.byKey(const Key('brightspace-folder-new-submit')));
+      expect(find.text('Exams'), findsOneWidget);
+      expect(find.text('Homework · Shared folder'), findsNothing);
+
+      // Deleting the bound Homework folder surfaces warning state in the card.
+      await organization.delete(OrganizationKind.folder, homeworkId);
+      await tester.pumpAndSettle();
+      expect(find.text('Folder removed — using Inbox'), findsOneWidget);
+
+      // Stale replaceEpoch reconciles bound folder IDs to Inbox before rendering.
+      tasks.brightspaceReplaceEpoch = 1;
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskspaceApp)),
+      );
+      container.invalidate(brightspaceReplaceEpochProvider);
+      await tester.pumpAndSettle();
+      expect(find.text('Exams'), findsNothing);
+      expect(find.text('Inbox'), findsWidgets);
+
+      // Switching to global Inbox mode hides per-kind rows cleanly.
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byKey(const Key('brightspace-import-folders-mode')),
+          matching: find.text('Inbox'),
+        ),
+      );
+      expect(
+        find.byKey(const Key('brightspace-folder-assignments')),
+        findsNothing,
+      );
+      expect(
+        (await repository.readAccount())!.importFolders.mode,
+        BrightspaceImportFolderMode.inbox,
+      );
     },
   );
 }

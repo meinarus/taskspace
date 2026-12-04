@@ -266,4 +266,215 @@ void main() {
       expect((await restarted.readAccount())!.autoSyncEnabled, isTrue);
     },
   );
+
+  test('Persists BrightspaceImportFolders across all states, defaults legacy data to byKind, and preserves across reconnect and mutations', () async {
+    final initial = await repository.connect(
+      'https://school.example',
+      testCredentials,
+    );
+    expect(initial.connectionToken, isNotEmpty);
+    expect(initial.importFolders, const BrightspaceImportFolders());
+    expect(initial.importFolders.mode, BrightspaceImportFolderMode.byKind);
+    expect(
+      initial.importFolders.assignments,
+      const BrightspaceFolderDestination.autoDefault('Assignments'),
+    );
+    expect(
+      initial.importFolders.quizzes,
+      const BrightspaceFolderDestination.autoDefault('Quizzes'),
+    );
+
+    final custom = const BrightspaceImportFolders(
+      mode: BrightspaceImportFolderMode.byKind,
+      assignments: BrightspaceFolderDestination.folder(id: 7, name: 'Homework'),
+      quizzes: BrightspaceFolderDestination.inbox(),
+      replaceEpoch: 2,
+    );
+    await repository.setImportFolders(custom, replaceEpoch: 2);
+
+    final restarted = BrightspaceRepository(api: api, storage: storage);
+    expect((await restarted.readAccount())!.importFolders, custom);
+
+    // Preserved across refresh, selection, auto-sync, recordSync, and same-account reconnect.
+    await restarted.refreshCourses();
+    await restarted.saveSelection({'101'});
+    await restarted.setAutoSyncEnabled(false);
+    await restarted.recordSync(DateTime(2026, 11, 24));
+    final reconnected = await restarted.connect(
+      'https://school.example',
+      testCredentials,
+    );
+    expect(reconnected.importFolders, custom);
+    expect(reconnected.connectionToken, isNot(initial.connectionToken));
+
+    // Legacy payloads without importFolders default cleanly to byKind.
+    final raw = jsonDecode(storage.value!) as Map<String, dynamic>;
+    raw.remove('importFolders');
+    storage.value = jsonEncode(raw);
+    expect(
+      (await restarted.readAccount())!.importFolders,
+      const BrightspaceImportFolders(),
+    );
+  });
+
+  test('resetBoundImportFolderIdsForReplace preserves live names and Inbox, keeps deleted folders in Inbox, and guards stale epochs', () async {
+    await connect();
+    await repository.setImportFolders(
+      const BrightspaceImportFolders(
+        mode: BrightspaceImportFolderMode.byKind,
+        assignments: BrightspaceFolderDestination.folder(
+          id: 4,
+          name: 'Assignments',
+        ),
+        quizzes: BrightspaceFolderDestination.inbox(),
+        replaceEpoch: 0,
+      ),
+      replaceEpoch: 0,
+    );
+
+    // Folder 4 was renamed to "Coursework" before Replace restore.
+    final afterFirstReplace = await repository
+        .resetBoundImportFolderIdsForReplace(
+          preRestoreEpoch: 0,
+          liveFolderNames: const {4: 'Coursework'},
+          newReplaceEpoch: 1,
+        );
+    expect(
+      afterFirstReplace!.importFolders,
+      const BrightspaceImportFolders(
+        mode: BrightspaceImportFolderMode.byKind,
+        assignments: BrightspaceFolderDestination.autoDefault('Coursework'),
+        quizzes: BrightspaceFolderDestination.inbox(),
+        replaceEpoch: 1,
+      ),
+    );
+
+    // Already-deleted folder ID (not in liveFolderNames) stays in Inbox.
+    await repository.setImportFolders(
+      const BrightspaceImportFolders(
+        mode: BrightspaceImportFolderMode.byKind,
+        assignments: BrightspaceFolderDestination.folder(
+          id: 99,
+          name: 'Removed Folder',
+        ),
+        quizzes: BrightspaceFolderDestination.folder(id: 5, name: 'Quizzes'),
+        replaceEpoch: 1,
+      ),
+      replaceEpoch: 1,
+    );
+    final afterDeletedReplace = await repository
+        .resetBoundImportFolderIdsForReplace(
+          preRestoreEpoch: 1,
+          liveFolderNames: const {5: 'Exams'},
+          newReplaceEpoch: 2,
+        );
+    expect(
+      afterDeletedReplace!.importFolders.assignments,
+      const BrightspaceFolderDestination.inbox(),
+    );
+    expect(
+      afterDeletedReplace.importFolders.quizzes,
+      const BrightspaceFolderDestination.autoDefault('Exams'),
+    );
+
+    // If stored epoch mismatches preRestoreEpoch (e.g. earlier secure-storage
+    // failure), convert bound folder IDs straight to Inbox without looking up
+    // potentially reused IDs in liveFolderNames.
+    await repository.setImportFolders(
+      const BrightspaceImportFolders(
+        mode: BrightspaceImportFolderMode.byKind,
+        assignments: BrightspaceFolderDestination.folder(
+          id: 1,
+          name: 'Old Folder',
+        ),
+        quizzes: BrightspaceFolderDestination.autoDefault('Quizzes'),
+        replaceEpoch: 2,
+      ),
+      replaceEpoch: 2,
+    );
+    final afterStaleEpochReplace = await repository
+        .resetBoundImportFolderIdsForReplace(
+          preRestoreEpoch: 3,
+          liveFolderNames: const {1: 'Unrelated Reused Folder'},
+          newReplaceEpoch: 4,
+        );
+    expect(
+      afterStaleEpochReplace!.importFolders.assignments,
+      const BrightspaceFolderDestination.inbox(),
+    );
+    expect(
+      afterStaleEpochReplace.importFolders.quizzes,
+      const BrightspaceFolderDestination.autoDefault('Quizzes'),
+    );
+    expect(afterStaleEpochReplace.importFolders.replaceEpoch, 4);
+
+    // setImportFolders reconciles incoming stale bindings before stamping.
+    await repository.setImportFolders(
+      const BrightspaceImportFolders(
+        mode: BrightspaceImportFolderMode.byKind,
+        assignments: BrightspaceFolderDestination.folder(
+          id: 1,
+          name: 'Stale Binding',
+        ),
+        quizzes: BrightspaceFolderDestination.autoDefault('Quizzes'),
+        replaceEpoch: 2,
+      ),
+      replaceEpoch: 4,
+    );
+    final afterStaleSave = (await repository.readAccount())!;
+    expect(
+      afterStaleSave.importFolders.assignments,
+      const BrightspaceFolderDestination.inbox(),
+    );
+    expect(afterStaleSave.importFolders.replaceEpoch, 4);
+  });
+
+  test('Token-guarded sync, folder update, and expiry write-backs reject stale connection tokens', () async {
+    final first = await repository.connect(
+      'https://school.example',
+      testCredentials,
+    );
+    final second = await repository.connect(
+      'https://school.example',
+      testCredentials,
+    );
+    expect(second.connectionToken, isNot(first.connectionToken));
+
+    expect(
+      await repository.recordSyncIfTokenMatches(
+        DateTime(2026, 11, 25),
+        origin: first.origin,
+        userId: first.userId,
+        connectionToken: first.connectionToken,
+      ),
+      isNull,
+    );
+    expect((await repository.readAccount())!.lastSyncedAt, isNull);
+
+    expect(
+      await repository.markNeedsReconnectIfTokenMatches(
+        origin: first.origin,
+        userId: first.userId,
+        connectionToken: first.connectionToken,
+      ),
+      isFalse,
+    );
+    expect((await repository.readAccount())!.needsReconnect, isFalse);
+
+    expect(
+      await repository.updateImportFoldersIfUnchanged(
+        origin: first.origin,
+        userId: first.userId,
+        connectionToken: first.connectionToken,
+        expected: second.importFolders,
+        updated: const BrightspaceImportFolders.inboxOnly(),
+        replaceEpoch: 0,
+      ),
+      isNull,
+    );
+    expect(
+      (await repository.readAccount())!.importFolders.mode,
+      BrightspaceImportFolderMode.byKind,
+    );
+  });
 }

@@ -1,20 +1,63 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:taskspace/app/providers.dart';
+import 'package:taskspace/data/database/app_database.dart';
+import 'package:taskspace/data/repositories/backup_repository.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
+import 'package:taskspace/data/repositories/drift_organization_repository.dart';
+import 'package:taskspace/data/repositories/drift_schedule_repository.dart';
+import 'package:taskspace/data/repositories/drift_task_repository.dart';
+import 'package:taskspace/data/services/brightspace_api.dart';
+import 'package:taskspace/data/services/brightspace_background_sync.dart';
 import 'package:taskspace/data/services/brightspace_sync_scheduler.dart';
+import 'package:taskspace/data/services/taskspace_mutex.dart';
 import 'package:taskspace/domain/models/app_preferences.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
+import 'package:taskspace/domain/models/planner_backup.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/ui/features/backup/view_models/backup_providers.dart';
 import 'package:taskspace/ui/features/brightspace/view_models/brightspace_providers.dart';
 
 import '../../../support/brightspace_fakes.dart';
+import '../../../support/fake_home_widget_updater.dart';
 import '../../../support/fake_reminder_scheduler.dart';
 import '../../../support/memory_organization_repository.dart';
 import '../../../support/memory_preferences_repository.dart';
 import '../../../support/memory_task_repository.dart';
+
+class _PausableBrightspaceApi extends FakeBrightspaceApi {
+  Completer<void>? fetchStarted;
+  Completer<void>? allowFetchFinish;
+
+  @override
+  Future<BrightspaceCourseworkResult> loadCoursework(
+    String origin,
+    String leVersion,
+    BrightspaceCredentials credentials,
+    List<BrightspaceCourse> courses, {
+    required String userId,
+  }) async {
+    fetchStarted?.complete();
+    final gate = allowFetchFinish;
+    if (gate != null) {
+      await gate.future;
+    }
+    return super.loadCoursework(
+      origin,
+      leVersion,
+      credentials,
+      courses,
+      userId: userId,
+    );
+  }
+}
 
 class _ThrowingBrightspaceSyncScheduler implements BrightspaceSyncScheduler {
   @override
@@ -371,5 +414,346 @@ void main() {
     api.failure = const BrightspaceException(BrightspaceFailure.expired);
     expect(await actions.autoSync(force: true), isNull);
     expect(reminders.reconnectNotificationsShown, 1);
+  });
+
+  test('createAndSelectImportFolder validates blank names cleanly and reuses case-insensitive existing folders without Brightspace storage errors', () async {
+    final storage = MemoryBrightspaceStorage();
+    final api = FakeBrightspaceApi();
+    final repository = BrightspaceRepository(api: api, storage: storage);
+    final organization = MemoryOrganizationRepository();
+    final tasks = MemoryTaskRepository(organization: organization);
+    final scheduler = FakeBrightspaceSyncScheduler();
+    addTearDown(api.close);
+    addTearDown(tasks.close);
+    addTearDown(organization.close);
+
+    final container = ProviderContainer(
+      overrides: [
+        brightspaceRepositoryProvider.overrideWithValue(repository),
+        taskRepositoryProvider.overrideWithValue(tasks),
+        organizationRepositoryProvider.overrideWithValue(organization),
+        brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
+        brightspaceBrowserSessionProvider.overrideWithValue(
+          FakeBrightspaceBrowserSession(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final actions = container.read(brightspaceActionsProvider.notifier);
+    await actions.finishLogin('https://school.example');
+    final existingId = await organization.create(
+      OrganizationKind.folder,
+      'Homework',
+    );
+
+    // Blank name returns validation error and never mutates brightspaceActionsProvider to BrightspaceFailure.storage.
+    final blankError = await actions.createAndSelectImportFolder(
+      BrightspaceItemKind.assignment,
+      '   ',
+    );
+    expect(blankError, 'Enter a folder name.');
+    expect(container.read(brightspaceActionsProvider).hasError, isFalse);
+
+    // Case-insensitive duplicate selects existing folder instead of failing.
+    final duplicateError = await actions.createAndSelectImportFolder(
+      BrightspaceItemKind.assignment,
+      '  homework  ',
+    );
+    expect(duplicateError, isNull);
+    final accountAfterDup = (await repository.readAccount())!;
+    expect(
+      accountAfterDup.importFolders.assignments,
+      BrightspaceFolderDestination.folder(id: existingId, name: 'Homework'),
+    );
+    expect(organization.catalog.ofKind(OrganizationKind.folder), hasLength(1));
+
+    // Brand-new name creates folder and selects it.
+    final createError = await actions.createAndSelectImportFolder(
+      BrightspaceItemKind.quiz,
+      'Lab Quizzes',
+    );
+    expect(createError, isNull);
+    final accountAfterCreate = (await repository.readAccount())!;
+    expect(accountAfterCreate.importFolders.quizzes.folderName, 'Lab Quizzes');
+    expect(
+      organization.catalog.ofKind(OrganizationKind.folder).map((f) => f.name),
+      containsAll(['Homework', 'Lab Quizzes']),
+    );
+  });
+
+  test('Paused-worker concurrency with real OS mutex guards mid-flight folder changes, deletions, deselections, reconnect-vs-expiry, and Replace restores', () async {
+    final tempDir = await Directory.systemTemp.createTemp('bs_sync_mutex_');
+    addTearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+    final lockFile = File(p.join(tempDir.path, 'brightspace_sync.lock'));
+    final mutex = OsFileTaskspaceMutex(
+      lockFileProvider: () async => lockFile,
+      pollInterval: const Duration(milliseconds: 10),
+    );
+
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final organization = DriftOrganizationRepository(db);
+    final tasks = DriftTaskRepository(db);
+    final schedules = DriftScheduleRepository(db);
+    final backupRepo = DriftBackupRepository(db);
+    final storage = MemoryBrightspaceStorage();
+    final api = _PausableBrightspaceApi();
+    final repository = BrightspaceRepository(
+      api: api,
+      storage: storage,
+      mutex: mutex,
+    );
+    final scheduler = FakeBrightspaceSyncScheduler();
+    final reminders = FakeReminderScheduler();
+    final widgets = FakeHomeWidgetUpdater();
+    final prefs = MemoryPreferencesRepository();
+    addTearDown(api.close);
+    addTearDown(widgets.close);
+    addTearDown(prefs.close);
+
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        brightspaceMutexProvider.overrideWithValue(mutex),
+        brightspaceRepositoryProvider.overrideWithValue(repository),
+        taskRepositoryProvider.overrideWithValue(tasks),
+        organizationRepositoryProvider.overrideWithValue(organization),
+        scheduleRepositoryProvider.overrideWithValue(schedules),
+        backupRepositoryProvider.overrideWithValue(backupRepo),
+        brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
+        brightspaceBrowserSessionProvider.overrideWithValue(
+          FakeBrightspaceBrowserSession(),
+        ),
+        reminderSchedulerProvider.overrideWithValue(reminders),
+        homeWidgetUpdaterProvider.overrideWithValue(widgets),
+        preferencesRepositoryProvider.overrideWithValue(prefs),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await repository.connect('https://school.example', testCredentials);
+    await repository.saveSelection({'101', '102'});
+    final customFolderId = await organization.create(
+      OrganizationKind.folder,
+      'Custom',
+    );
+    api.courseworkItems = const [
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: 'a1',
+        kind: BrightspaceItemKind.assignment,
+        title: 'SE2 Essay',
+      ),
+      BrightspaceCourseworkItem(
+        courseId: '102',
+        courseName: 'Algorithms',
+        itemId: 'a2',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Algo Proof',
+      ),
+    ];
+
+    // (a)+(c) Pause worker fetch, change import folder to Custom AND deselect
+    // course 102 mid-flight -> only 101 is imported, routed into Custom.
+    api.fetchStarted = Completer<void>();
+    api.allowFetchFinish = Completer<void>();
+    final sync1 = runBrightspaceCourseworkSync(
+      brightspace: repository,
+      tasks: tasks,
+      reminders: reminders,
+      organization: organization,
+      syncScheduler: scheduler,
+      requireAutoSyncEnabled: true,
+    );
+    await api.fetchStarted!.future;
+    await repository.setImportFolders(
+      BrightspaceImportFolders(
+        mode: BrightspaceImportFolderMode.byKind,
+        assignments: BrightspaceFolderDestination.folder(
+          id: customFolderId,
+          name: 'Custom',
+        ),
+        quizzes: const BrightspaceFolderDestination.autoDefault('Quizzes'),
+        replaceEpoch: 0,
+      ),
+      replaceEpoch: 0,
+    );
+    await repository.saveSelection({'101'});
+    api.allowFetchFinish!.complete();
+    final outcome1 = await sync1;
+    expect(outcome1.summary!.importedCount, 1);
+    final allAfter1 = await tasks.watchTasks().first;
+    expect(allAfter1.map((t) => t.title), ['SE2 Essay']);
+    expect(allAfter1.single.folderId, customFolderId);
+
+    // (b) Pause worker fetch, delete destination folder mid-flight -> new
+    // item lands in Inbox and folder is NOT recreated.
+    api.courseworkItems = const [
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: 'a3',
+        kind: BrightspaceItemKind.assignment,
+        title: 'After Folder Delete',
+      ),
+    ];
+    api.fetchStarted = Completer<void>();
+    api.allowFetchFinish = Completer<void>();
+    final sync2 = runBrightspaceCourseworkSync(
+      brightspace: repository,
+      tasks: tasks,
+      reminders: reminders,
+      organization: organization,
+      syncScheduler: scheduler,
+      requireAutoSyncEnabled: true,
+    );
+    await api.fetchStarted!.future;
+    await organization.delete(OrganizationKind.folder, customFolderId);
+    api.allowFetchFinish!.complete();
+    await sync2;
+    final afterDeleteTask = (await tasks.watchTasks().first).singleWhere(
+      (t) => t.title == 'After Folder Delete',
+    );
+    expect(afterDeleteTask.folderId, isNull);
+    expect(
+      (await organization.getCatalog()).ofKind(OrganizationKind.folder),
+      isEmpty,
+    );
+
+    // (c2) Pause worker fetch, disable auto-sync mid-flight -> aborts cleanly.
+    api.courseworkItems = const [
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: 'a4',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Should Not Import When Disabled',
+      ),
+    ];
+    api.fetchStarted = Completer<void>();
+    api.allowFetchFinish = Completer<void>();
+    final sync3 = runBrightspaceCourseworkSync(
+      brightspace: repository,
+      tasks: tasks,
+      reminders: reminders,
+      organization: organization,
+      syncScheduler: scheduler,
+      requireAutoSyncEnabled: true,
+    );
+    await api.fetchStarted!.future;
+    await repository.setAutoSyncEnabled(false);
+    api.allowFetchFinish!.complete();
+    final outcome3 = await sync3;
+    expect(outcome3.summary, isNull);
+    expect(
+      (await tasks.watchTasks().first).map((t) => t.title),
+      isNot(contains('Should Not Import When Disabled')),
+    );
+    await repository.setAutoSyncEnabled(true);
+
+    // (d) Pause worker fetch that will fail with expired, reconnect mid-flight
+    // (generating a new connectionToken) -> stale worker MUST NOT cancel the
+    // new session's periodic sync or emit a stale reconnect notification.
+    final cancelsBefore = scheduler.cancelCount;
+    final alertsBefore = reminders.reconnectNotificationsShown;
+    api.fetchStarted = Completer<void>();
+    api.allowFetchFinish = Completer<void>();
+    final sync4 = runBrightspaceCourseworkSync(
+      brightspace: repository,
+      tasks: tasks,
+      reminders: reminders,
+      organization: organization,
+      syncScheduler: scheduler,
+      shouldNotifyReconnect: () async => true,
+      requireAutoSyncEnabled: true,
+    );
+    await api.fetchStarted!.future;
+    // Reconnect before stale worker sees expiry.
+    final reconnected = await repository.connect(
+      'https://school.example',
+      testCredentials,
+    );
+    expect(reconnected.needsReconnect, isFalse);
+    api.failure = const BrightspaceException(BrightspaceFailure.expired);
+    api.allowFetchFinish!.complete();
+    final outcome4 = await sync4;
+    expect(outcome4.summary, isNull);
+    expect(scheduler.cancelCount, cancelsBefore);
+    expect(reminders.reconnectNotificationsShown, alertsBefore);
+    expect((await repository.readAccount())!.needsReconnect, isFalse);
+    api.failure = null;
+
+    // (e) Bind folder ID 1, pause worker fetch, run a Replace restore whose
+    // secure-storage reset fails -> worker reconciles with new DB epoch,
+    // does NOT route into reused folder ID 1, and lands the new item in Inbox.
+    final reusedFolderId = await organization.create(
+      OrganizationKind.folder,
+      'OldAssignments',
+    );
+    await repository.setImportFolders(
+      BrightspaceImportFolders(
+        mode: BrightspaceImportFolderMode.byKind,
+        assignments: BrightspaceFolderDestination.folder(
+          id: reusedFolderId,
+          name: 'OldAssignments',
+        ),
+        quizzes: const BrightspaceFolderDestination.autoDefault('Quizzes'),
+        replaceEpoch: 0,
+      ),
+      replaceEpoch: 0,
+    );
+    api.courseworkItems = const [
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: 'a5',
+        kind: BrightspaceItemKind.assignment,
+        title: 'After Replace Restore',
+      ),
+    ];
+    api.fetchStarted = Completer<void>();
+    api.allowFetchFinish = Completer<void>();
+    final sync5 = runBrightspaceCourseworkSync(
+      brightspace: repository,
+      tasks: tasks,
+      reminders: reminders,
+      organization: organization,
+      syncScheduler: scheduler,
+      requireAutoSyncEnabled: true,
+    );
+    await api.fetchStarted!.future;
+    storage.failWrites = true;
+    await container
+        .read(backupActionsProvider.notifier)
+        .restoreBackup(
+          PlannerBackup(
+            exportedAt: DateTime(2026, 12, 2),
+            subjects: const [],
+            folders: [
+              OrganizationItem(
+                id: reusedFolderId,
+                name: 'Unrelated Personal Folder',
+                kind: OrganizationKind.folder,
+              ),
+            ],
+            labels: const [],
+            tasks: const [],
+            schedules: const [],
+          ),
+          mode: BackupRestoreMode.replace,
+        );
+    storage.failWrites = false;
+    api.allowFetchFinish!.complete();
+    await sync5;
+    final afterReplaceTask = (await tasks.watchTasks().first).singleWhere(
+      (t) => t.title == 'After Replace Restore',
+    );
+    expect(afterReplaceTask.folderId, isNull);
   });
 }

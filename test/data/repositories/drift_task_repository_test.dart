@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:taskspace/data/database/app_database.dart';
 import 'package:taskspace/data/repositories/drift_task_repository.dart';
+import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
@@ -576,6 +577,194 @@ void main() {
         ),
       ),
       throwsArgumentError,
+    );
+  });
+
+  test('syncBrightspaceCoursework routes new imports transactionally, preserves manual moves, handles deletion and renames, and skips blank titles', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = DriftTaskRepository(database);
+    final organization = DriftOrganizationRepository(database);
+    const origin = 'https://school.example';
+    final syncedAt = DateTime(2026, 12, 1, 9, 0);
+
+    // 1. Blank-title items must NOT trigger lazy folder creation.
+    final blankCounts = await repository.syncBrightspaceCoursework(
+      origin,
+      const [
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Math',
+          itemId: 'blank-1',
+          kind: BrightspaceItemKind.assignment,
+          title: '   ',
+        ),
+      ],
+      syncedAt,
+      importFolders: const BrightspaceImportFolders(),
+    );
+    expect(blankCounts.imported, 0);
+    expect(blankCounts.resolvedImportFolders, isNull);
+    expect(
+      (await organization.getCatalog()).ofKind(OrganizationKind.folder),
+      isEmpty,
+    );
+
+    // 2. Existing case-insensitive folder is matched instead of duplicated,
+    // and only imported kinds are lazily created.
+    final existingAssignmentsId = await organization.create(
+      OrganizationKind.folder,
+      'assignments',
+    );
+    final firstCounts = await repository.syncBrightspaceCoursework(
+      origin,
+      const [
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Math',
+          itemId: 'a1',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Problem Set 1',
+        ),
+      ],
+      syncedAt,
+      importFolders: const BrightspaceImportFolders(),
+    );
+    expect(firstCounts.imported, 1);
+    final allFoldersAfterFirst = (await organization.getCatalog()).ofKind(
+      OrganizationKind.folder,
+    );
+    expect(allFoldersAfterFirst.map((f) => f.name), ['assignments']);
+    expect(
+      firstCounts.resolvedImportFolders!.assignments,
+      BrightspaceFolderDestination.folder(
+        id: existingAssignmentsId,
+        name: 'assignments',
+      ),
+    );
+    // Quizzes folder was not created because no quiz arrived.
+    expect(
+      firstCounts.resolvedImportFolders!.quizzes,
+      const BrightspaceFolderDestination.autoDefault('Quizzes'),
+    );
+
+    final firstTask = (await repository.watchTasks().first).single;
+    expect(firstTask.folderId, existingAssignmentsId);
+
+    // 3. Moving an existing task back to Inbox (folderId: null) is preserved on re-sync.
+    await repository.updateTask(
+      firstTask.id,
+      TaskDraft(
+        title: firstTask.title,
+        notes: firstTask.notes,
+        dueAt: firstTask.dueAt,
+        priority: firstTask.priority,
+        subjectId: firstTask.subjectId,
+        folderId: null,
+      ),
+    );
+    await repository.syncBrightspaceCoursework(
+      origin,
+      const [
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Math',
+          itemId: 'a1',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Problem Set 1 (Updated)',
+        ),
+      ],
+      syncedAt.add(const Duration(hours: 1)),
+      importFolders: firstCounts.resolvedImportFolders,
+    );
+    final updatedFirst = (await repository.getTask(firstTask.id))!;
+    expect(updatedFirst.title, 'Problem Set 1 (Updated)');
+    expect(updatedFirst.folderId, isNull);
+
+    // 4. Renaming the folder in Organization stays linked by ID and syncs live name back.
+    await organization.rename(
+      OrganizationKind.folder,
+      existingAssignmentsId,
+      'Homework',
+    );
+    final afterRename = await repository.syncBrightspaceCoursework(
+      origin,
+      const [
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Math',
+          itemId: 'a2',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Problem Set 2',
+        ),
+      ],
+      syncedAt.add(const Duration(hours: 2)),
+      importFolders: firstCounts.resolvedImportFolders,
+    );
+    final secondTask = (await repository.watchTasks().first).singleWhere(
+      (t) => t.title == 'Problem Set 2',
+    );
+    expect(secondTask.folderId, existingAssignmentsId);
+    expect(
+      afterRename.resolvedImportFolders!.assignments,
+      BrightspaceFolderDestination.folder(
+        id: existingAssignmentsId,
+        name: 'Homework',
+      ),
+    );
+
+    // 5. Per-kind Inbox routes quizzes to Inbox without creating Quizzes folder.
+    final perKindInboxFolders = afterRename.resolvedImportFolders!.copyWith(
+      quizzes: const BrightspaceFolderDestination.inbox(),
+    );
+    await repository.syncBrightspaceCoursework(
+      origin,
+      const [
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Math',
+          itemId: 'q1',
+          kind: BrightspaceItemKind.quiz,
+          title: 'Quiz 1',
+        ),
+      ],
+      syncedAt.add(const Duration(hours: 3)),
+      importFolders: perKindInboxFolders,
+    );
+    final quizTask = (await repository.watchTasks().first).singleWhere(
+      (t) => t.title == 'Quiz 1',
+    );
+    expect(quizTask.folderId, isNull);
+    expect(
+      (await organization.getCatalog())
+          .ofKind(OrganizationKind.folder)
+          .map((f) => f.name),
+      ['Homework'],
+    );
+
+    // 6. Deleting a bound folder routes new imports to Inbox without recreating it.
+    await organization.delete(OrganizationKind.folder, existingAssignmentsId);
+    await repository.syncBrightspaceCoursework(
+      origin,
+      const [
+        BrightspaceCourseworkItem(
+          courseId: '101',
+          courseName: 'Math',
+          itemId: 'a3',
+          kind: BrightspaceItemKind.assignment,
+          title: 'Problem Set 3',
+        ),
+      ],
+      syncedAt.add(const Duration(hours: 4)),
+      importFolders: perKindInboxFolders,
+    );
+    final thirdTask = (await repository.watchTasks().first).singleWhere(
+      (t) => t.title == 'Problem Set 3',
+    );
+    expect(thirdTask.folderId, isNull);
+    expect(
+      (await organization.getCatalog()).ofKind(OrganizationKind.folder),
+      isEmpty,
     );
   });
 }
