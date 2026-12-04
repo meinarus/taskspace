@@ -7,11 +7,14 @@ typedef BrightspaceCourseworkChanges = ({
   int updated,
   int unchanged,
   List<int> completedTaskIds,
+  List<int> activeSyncedTaskIds,
+  List<int> cancelledReminderTaskIds,
   BrightspaceImportFolders? resolvedImportFolders,
 });
 
 abstract class TaskRepository {
   Stream<List<PlannerTask>> watchTasks();
+  Future<List<PlannerTask>> listTasks();
   Future<PlannerTask?> getTask(int id);
   Future<int> createTask(TaskDraft draft);
   Future<void> updateTask(int id, TaskDraft draft);
@@ -25,5 +28,6 @@ abstract class TaskRepository {
     List<BrightspaceCourseworkItem> items,
     DateTime syncedAt, {
     BrightspaceImportFolders? importFolders,
+    int? defaultTaskReminderMinutes,
   });
 }

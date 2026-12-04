@@ -28,6 +28,9 @@ class MemoryTaskRepository implements TaskRepository {
   });
 
   @override
+  Future<List<PlannerTask>> listTasks() async => records.values.toList();
+
+  @override
   Future<PlannerTask?> getTask(int id) async => records[id];
 
   @override
@@ -130,6 +133,7 @@ class MemoryTaskRepository implements TaskRepository {
     List<BrightspaceCourseworkItem> items,
     DateTime syncedAt, {
     BrightspaceImportFolders? importFolders,
+    int? defaultTaskReminderMinutes,
   }) async {
     _checkWrite();
     final existingByKey = <(String, BrightspaceItemKind, String), PlannerTask>{
@@ -148,6 +152,8 @@ class MemoryTaskRepository implements TaskRepository {
     var importFoldersChanged = false;
     final seenKeys = <(String, BrightspaceItemKind, String)>{};
     final completedTaskIds = <int>[];
+    final activeSyncedTaskIds = <int>[];
+    final cancelledReminderTaskIds = <int>[];
     var imported = 0;
     var updated = 0;
     var unchanged = 0;
@@ -222,6 +228,16 @@ class MemoryTaskRepository implements TaskRepository {
       final existing = existingByKey[key];
       if (existing == null) {
         final targetFolderId = await resolveNewItemFolderId(item.kind);
+        int? initialReminderMinutes;
+        if (completedAt == null &&
+            dueAt != null &&
+            dueAt.isAfter(syncedAt) &&
+            defaultTaskReminderMinutes != null &&
+            !dueAt
+                .subtract(Duration(minutes: defaultTaskReminderMinutes))
+                .isAfter(syncedAt)) {
+          initialReminderMinutes = 0;
+        }
         final id = _nextId++;
         _brightspaceSourceNotes[id] = notes;
         records[id] = PlannerTask(
@@ -235,12 +251,16 @@ class MemoryTaskRepository implements TaskRepository {
           updatedAt: syncedAt,
           completedAt: completedAt,
           folderId: targetFolderId,
+          reminderMinutesBefore: initialReminderMinutes,
           brightspaceOrigin: origin,
           brightspaceCourseId: item.courseId,
           brightspaceItemKind: item.kind,
           brightspaceItemId: item.itemId,
           brightspaceSyncedAt: syncedAt,
         );
+        if (completedAt == null && dueAt != null) {
+          activeSyncedTaskIds.add(id);
+        }
         imported++;
       } else {
         final nextNotes = existing.notes == _brightspaceSourceNotes[existing.id]
@@ -248,6 +268,7 @@ class MemoryTaskRepository implements TaskRepository {
             : existing.notes;
         _brightspaceSourceNotes[existing.id] = notes;
         final newlyCompleted = !existing.isCompleted && completedAt != null;
+        final deadlineRemoved = existing.dueAt != null && dueAt == null;
         final changed =
             existing.title != title ||
             existing.notes != nextNotes ||
@@ -274,6 +295,14 @@ class MemoryTaskRepository implements TaskRepository {
           brightspaceSyncedAt: syncedAt,
         );
         if (newlyCompleted) completedTaskIds.add(existing.id);
+        if (newlyCompleted || deadlineRemoved) {
+          cancelledReminderTaskIds.add(existing.id);
+        } else if (!existing.isCompleted &&
+            completedAt == null &&
+            dueAt != null &&
+            changed) {
+          activeSyncedTaskIds.add(existing.id);
+        }
         if (changed) {
           updated++;
         } else {
@@ -287,6 +316,10 @@ class MemoryTaskRepository implements TaskRepository {
       updated: updated,
       unchanged: unchanged,
       completedTaskIds: List<int>.unmodifiable(completedTaskIds),
+      activeSyncedTaskIds: List<int>.unmodifiable(activeSyncedTaskIds),
+      cancelledReminderTaskIds: List<int>.unmodifiable(
+        cancelledReminderTaskIds,
+      ),
       resolvedImportFolders: importFoldersChanged ? workingImportFolders : null,
     );
   }

@@ -7,6 +7,7 @@ import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 
 import '../../../support/memory_organization_repository.dart';
+import '../../../support/memory_schedule_repository.dart';
 import '../../../support/memory_task_repository.dart';
 
 Future<void> tapText(WidgetTester tester, String text) async {
@@ -17,11 +18,14 @@ Future<void> tapText(WidgetTester tester, String text) async {
 void main() {
   late MemoryOrganizationRepository organization;
   late MemoryTaskRepository tasks;
+  late MemoryScheduleRepository schedules;
   setUp(() {
     organization = MemoryOrganizationRepository();
     tasks = MemoryTaskRepository();
+    schedules = MemoryScheduleRepository(organization);
   });
   tearDown(() async {
+    await schedules.close();
     await organization.close();
     await tasks.close();
   });
@@ -32,6 +36,7 @@ void main() {
         overrides: [
           taskRepositoryProvider.overrideWithValue(tasks),
           organizationRepositoryProvider.overrideWithValue(organization),
+          scheduleRepositoryProvider.overrideWithValue(schedules),
           schedulesProvider.overrideWith((ref) => Stream.value(const [])),
         ],
         child: const TaskspaceApp(),

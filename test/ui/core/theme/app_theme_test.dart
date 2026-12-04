@@ -13,7 +13,10 @@ import 'package:taskspace/ui/features/organization/view_models/organization_prov
 import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
+import '../../../support/memory_organization_repository.dart';
 import '../../../support/memory_preferences_repository.dart';
+import '../../../support/memory_schedule_repository.dart';
+import '../../../support/memory_task_repository.dart';
 
 double _relativeLuminance(Color color) {
   double linear(double channel) => channel <= 0.03928
@@ -239,11 +242,19 @@ void main() {
     final prefsRepo = MemoryPreferencesRepository(
       const AppPreferences(themePreference: AppThemePreference.light),
     );
+    final organization = MemoryOrganizationRepository();
+    final tasks = MemoryTaskRepository();
+    final schedules = MemoryScheduleRepository(organization);
     addTearDown(prefsRepo.close);
+    addTearDown(organization.close);
+    addTearDown(tasks.close);
+    addTearDown(schedules.close);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           preferencesRepositoryProvider.overrideWithValue(prefsRepo),
+          taskRepositoryProvider.overrideWithValue(tasks),
+          scheduleRepositoryProvider.overrideWithValue(schedules),
           tasksProvider.overrideWith((ref) => Stream.value(const [])),
           schedulesProvider.overrideWith((ref) => Stream.value(const [])),
           organizationCatalogProvider.overrideWith(

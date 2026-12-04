@@ -36,6 +36,9 @@ class MemoryScheduleRepository implements ScheduleRepository {
       });
 
   @override
+  Future<List<ClassScheduleEntry>> listSchedules() async => _sorted;
+
+  @override
   Future<ClassScheduleEntry?> getSchedule(int id) async => records[id];
 
   @override

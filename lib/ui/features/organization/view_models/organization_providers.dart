@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../domain/models/task_organization.dart';
-import '../../schedule/view_models/schedule_providers.dart';
 import '../../tasks/view_models/task_providers.dart';
 
 final organizationCatalogProvider =
@@ -19,49 +18,55 @@ class OrganizationActions extends Notifier<AsyncValue<void>> {
   @override
   AsyncValue<void> build() => const AsyncData(null);
 
-  Future<bool> save(OrganizationKind kind, String name, {int? id}) => _run(
-    () async {
-      final repository = ref.read(organizationRepositoryProvider);
-      if (id == null) {
-        await repository.create(kind, name);
-      } else {
-        await repository.rename(kind, id, name);
-        if (kind == OrganizationKind.subject) {
-          final entries = ref.read(schedulesProvider).asData?.value ?? const [];
-          final scheduler = ref.read(reminderSchedulerProvider);
-          for (final entry in entries) {
-            if (entry.subjectId == id) {
-              final updated = await ref
-                  .read(scheduleRepositoryProvider)
-                  .getSchedule(entry.id);
-              if (updated != null) {
-                await scheduler.syncScheduleReminder(updated);
+  Future<bool> save(OrganizationKind kind, String name, {int? id}) =>
+      _run(() async {
+        final repository = ref.read(organizationRepositoryProvider);
+        if (id == null) {
+          await repository.create(kind, name);
+        } else {
+          await repository.rename(kind, id, name);
+          if (kind == OrganizationKind.subject) {
+            final mutex = ref.read(remindersMutexProvider);
+            final scheduleRepo = ref.read(scheduleRepositoryProvider);
+            final prefsRepo = ref.read(preferencesRepositoryProvider);
+            final scheduler = ref.read(reminderSchedulerProvider);
+            await mutex.synchronized(() async {
+              final prefs = await prefsRepo.load(forceRefresh: true);
+              final schedules = await scheduleRepo.listSchedules();
+              for (final entry in schedules) {
+                if (entry.subjectId != id) continue;
+                if (prefs.classRemindersEnabled) {
+                  await scheduler.syncScheduleReminder(
+                    entry,
+                    defaultMinutesBefore: prefs.defaultClassReminderMinutes,
+                  );
+                } else {
+                  await scheduler.cancelScheduleReminder(entry.id);
+                }
               }
-            }
+            });
           }
         }
-      }
-    },
-  );
+      });
 
   Future<bool> delete(OrganizationItem item) => _run(() async {
-    final scheduleEntries =
-        (item.kind == OrganizationKind.subject
-            ? ref
-                  .read(schedulesProvider)
-                  .asData
-                  ?.value
-                  .where((entry) => entry.subjectId == item.id)
-                  .toList()
-            : null) ??
-        const [];
-    await ref.read(organizationRepositoryProvider).delete(item.kind, item.id);
-    if (scheduleEntries.isNotEmpty) {
-      final scheduler = ref.read(reminderSchedulerProvider);
-      for (final entry in scheduleEntries) {
-        await scheduler.cancelScheduleReminder(entry.id);
-      }
+    if (item.kind != OrganizationKind.subject) {
+      await ref.read(organizationRepositoryProvider).delete(item.kind, item.id);
+      return;
     }
+    final mutex = ref.read(remindersMutexProvider);
+    final scheduleRepo = ref.read(scheduleRepositoryProvider);
+    final scheduler = ref.read(reminderSchedulerProvider);
+    await mutex.synchronized(() async {
+      final affectedIds = [
+        for (final entry in await scheduleRepo.listSchedules())
+          if (entry.subjectId == item.id) entry.id,
+      ];
+      await ref.read(organizationRepositoryProvider).delete(item.kind, item.id);
+      for (final scheduleId in affectedIds) {
+        await scheduler.cancelScheduleReminder(scheduleId);
+      }
+    });
   });
 
   Future<bool> _run(Future<void> Function() operation) async {

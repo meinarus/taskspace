@@ -36,10 +36,11 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
     });
     Future.microtask(() async {
       if (!mounted) return;
+      unawaited(_resyncStartupReminders());
       unawaited(
         ref.read(brightspaceActionsProvider.notifier).autoSync(force: true),
       );
-      _syncPlannerServicesIfReady();
+      _syncWidgetsIfReady();
       final updater = ref.read(homeWidgetUpdaterProvider);
       _widgetClickSubscription = updater.widgetClicks.listen(_handleWidgetUri);
       final initialUri = await updater.initiallyLaunchedUri();
@@ -51,6 +52,34 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
     await ref.read(reminderSchedulerProvider).requestPermission();
     if (mounted) {
       ref.invalidate(notificationsPermissionAllowedProvider);
+    }
+  }
+
+  Future<void> _resyncStartupReminders() async {
+    if (_syncedStartupReminders || !mounted) return;
+    _syncedStartupReminders = true;
+    final mutex = ref.read(remindersMutexProvider);
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
+    final scheduler = ref.read(reminderSchedulerProvider);
+    final taskRepo = ref.read(taskRepositoryProvider);
+    final scheduleRepo = ref.read(scheduleRepositoryProvider);
+    try {
+      await mutex.synchronized(() async {
+        final prefs = await prefsRepo.load(forceRefresh: true);
+        final tasks = await taskRepo.listTasks();
+        final schedules = await scheduleRepo.listSchedules();
+        await scheduler.resyncAll(
+          tasks: tasks,
+          schedules: schedules,
+          taskRemindersEnabled: prefs.taskRemindersEnabled,
+          classRemindersEnabled: prefs.classRemindersEnabled,
+          defaultTaskMinutes: prefs.defaultTaskReminderMinutes,
+          defaultClassMinutes: prefs.defaultClassReminderMinutes,
+          cancelUnscheduled: true,
+        );
+      });
+    } catch (_) {
+      // Startup reminder resync failures must not crash the app shell.
     }
   }
 
@@ -89,7 +118,7 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
     }
   }
 
-  void _syncPlannerServicesIfReady() {
+  void _syncWidgetsIfReady() {
     final tasks = ref.read(tasksProvider).asData?.value;
     final schedules = ref.read(schedulesProvider).asData?.value;
     if (tasks == null || schedules == null) return;
@@ -97,18 +126,6 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
         tasks.any((task) => !task.isCompleted && task.subjectId != null)
         ? ref.read(organizationCatalogProvider).asData?.value
         : null;
-    if (!_syncedStartupReminders) {
-      _syncedStartupReminders = true;
-      final prefs = ref.read(appPreferencesProvider);
-      unawaited(
-        ref
-            .read(reminderSchedulerProvider)
-            .resyncAll(
-              tasks: prefs.taskRemindersEnabled ? tasks : const [],
-              schedules: prefs.classRemindersEnabled ? schedules : const [],
-            ),
-      );
-    }
     unawaited(
       ref
           .read(homeWidgetUpdaterProvider)
@@ -118,8 +135,8 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(tasksProvider, (_, _) => _syncPlannerServicesIfReady());
-    ref.listen(schedulesProvider, (_, _) => _syncPlannerServicesIfReady());
+    ref.listen(tasksProvider, (_, _) => _syncWidgetsIfReady());
+    ref.listen(schedulesProvider, (_, _) => _syncWidgetsIfReady());
     final preferences = ref.watch(appPreferencesProvider);
     return MaterialApp.router(
       title: 'Taskspace',

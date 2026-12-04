@@ -13,6 +13,7 @@ import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
 import '../../../support/fake_reminder_scheduler.dart';
 import '../../../support/memory_organization_repository.dart';
+import '../../../support/memory_schedule_repository.dart';
 import '../../../support/memory_task_repository.dart';
 
 Future<void> launchApp(
@@ -21,10 +22,15 @@ Future<void> launchApp(
   FakeReminderScheduler? reminderScheduler,
   OrganizationCatalog catalog = const OrganizationCatalog(),
 }) async {
+  final org = MemoryOrganizationRepository();
+  final schedules = MemoryScheduleRepository(org);
+  addTearDown(schedules.close);
+  addTearDown(org.close);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         taskRepositoryProvider.overrideWithValue(repository),
+        scheduleRepositoryProvider.overrideWithValue(schedules),
         schedulesProvider.overrideWith((ref) => Stream.value(const [])),
         organizationCatalogProvider.overrideWith(
           (ref) => Stream.value(catalog),
@@ -418,9 +424,17 @@ void main() {
 
   testWidgets('Task list errors offer a retry', (tester) async {
     var attempts = 0;
+    final org = MemoryOrganizationRepository();
+    final tasksRepo = MemoryTaskRepository();
+    final schedules = MemoryScheduleRepository(org);
+    addTearDown(schedules.close);
+    addTearDown(tasksRepo.close);
+    addTearDown(org.close);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          taskRepositoryProvider.overrideWithValue(tasksRepo),
+          scheduleRepositoryProvider.overrideWithValue(schedules),
           schedulesProvider.overrideWith((ref) => Stream.value(const [])),
           organizationCatalogProvider.overrideWith(
             (ref) => Stream.value(const OrganizationCatalog()),
@@ -609,11 +623,14 @@ void main() {
         ),
       );
 
+      final schedules = MemoryScheduleRepository(org);
+      addTearDown(schedules.close);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             taskRepositoryProvider.overrideWithValue(repository),
             organizationRepositoryProvider.overrideWithValue(org),
+            scheduleRepositoryProvider.overrideWithValue(schedules),
             schedulesProvider.overrideWith((ref) => Stream.value(const [])),
           ],
           child: const TaskspaceApp(),

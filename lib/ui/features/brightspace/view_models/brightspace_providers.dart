@@ -239,6 +239,8 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
         reminders: ref.read(reminderSchedulerProvider),
         organization: ref.read(organizationRepositoryProvider),
         syncScheduler: ref.read(brightspaceSyncSchedulerProvider),
+        preferencesRepository: ref.read(preferencesRepositoryProvider),
+        remindersMutex: ref.read(remindersMutexProvider),
       );
       summary = outcome.summary;
       if (ref.mounted && summary != null) {
@@ -294,9 +296,13 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
         reminders: ref.read(reminderSchedulerProvider),
         organization: ref.read(organizationRepositoryProvider),
         syncScheduler: ref.read(brightspaceSyncSchedulerProvider),
+        preferencesRepository: ref.read(preferencesRepositoryProvider),
+        remindersMutex: ref.read(remindersMutexProvider),
         shouldNotifyReconnect: () async {
           if (!ref.mounted) return false;
-          final prefs = await ref.read(preferencesRepositoryProvider).load();
+          final prefs = await ref
+              .read(preferencesRepositoryProvider)
+              .load(forceRefresh: true);
           return ref.mounted && prefs.reconnectNotificationsEnabled;
         },
         requireAutoSyncEnabled: true,

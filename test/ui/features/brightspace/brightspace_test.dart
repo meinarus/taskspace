@@ -14,6 +14,7 @@ import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.da
 import '../../../support/brightspace_fakes.dart';
 import '../../../support/fake_reminder_scheduler.dart';
 import '../../../support/memory_organization_repository.dart';
+import '../../../support/memory_schedule_repository.dart';
 import '../../../support/memory_task_repository.dart';
 
 void main() {
@@ -24,6 +25,7 @@ void main() {
   late FakeBrightspaceSyncScheduler scheduler;
   late MemoryTaskRepository tasks;
   late MemoryOrganizationRepository organization;
+  late MemoryScheduleRepository schedules;
   late FakeReminderScheduler reminders;
 
   setUp(() {
@@ -34,10 +36,12 @@ void main() {
     scheduler = FakeBrightspaceSyncScheduler();
     tasks = MemoryTaskRepository();
     organization = MemoryOrganizationRepository();
+    schedules = MemoryScheduleRepository(organization);
     reminders = FakeReminderScheduler();
   });
   tearDown(() async {
     api.close();
+    await schedules.close();
     await tasks.close();
     await organization.close();
   });
@@ -67,6 +71,7 @@ void main() {
         overrides: [
           taskRepositoryProvider.overrideWithValue(tasks),
           organizationRepositoryProvider.overrideWithValue(organization),
+          scheduleRepositoryProvider.overrideWithValue(schedules),
           schedulesProvider.overrideWith((ref) => Stream.value(const [])),
           brightspaceRepositoryProvider.overrideWithValue(repository),
           brightspaceBrowserSessionProvider.overrideWithValue(browser),
@@ -639,6 +644,7 @@ void main() {
         overrides: [
           taskRepositoryProvider.overrideWithValue(tasks),
           organizationRepositoryProvider.overrideWithValue(organization),
+          scheduleRepositoryProvider.overrideWithValue(schedules),
           schedulesProvider.overrideWith((ref) => Stream.value(const [])),
           brightspaceRepositoryProvider.overrideWithValue(repository),
           brightspaceBrowserSessionProvider.overrideWithValue(browser),
@@ -735,6 +741,7 @@ void main() {
           overrides: [
             taskRepositoryProvider.overrideWithValue(tasks),
             organizationRepositoryProvider.overrideWithValue(organization),
+            scheduleRepositoryProvider.overrideWithValue(schedules),
             schedulesProvider.overrideWith((ref) => Stream.value(const [])),
             brightspaceRepositoryProvider.overrideWithValue(repository),
             brightspaceBrowserSessionProvider.overrideWithValue(browser),

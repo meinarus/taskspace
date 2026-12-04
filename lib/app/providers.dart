@@ -44,6 +44,10 @@ final brightspaceMutexProvider = Provider<TaskspaceMutex>(
   (ref) => sharedBrightspaceMutex,
 );
 
+final remindersMutexProvider = Provider<TaskspaceMutex>(
+  (ref) => sharedRemindersMutex,
+);
+
 final brightspaceRepositoryProvider = Provider<BrightspaceRepository>((ref) {
   final api = BrightspaceApi();
   ref.onDispose(api.close);

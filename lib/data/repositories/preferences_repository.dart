@@ -17,9 +17,9 @@ abstract class PreferencesRepository {
 
 class FilePreferencesRepository implements PreferencesRepository {
   FilePreferencesRepository({Future<Directory> Function()? directoryProvider})
-    : _directoryProvider = directoryProvider ?? getApplicationSupportDirectory;
+    : _explicitDirectoryProvider = directoryProvider;
 
-  final Future<Directory> Function() _directoryProvider;
+  final Future<Directory> Function()? _explicitDirectoryProvider;
   final _changes = StreamController<AppPreferences>.broadcast();
   AppPreferences _current = AppPreferences.defaults;
   bool _loaded = false;
@@ -27,8 +27,13 @@ class FilePreferencesRepository implements PreferencesRepository {
   int _saveGeneration = 0;
 
   Future<File?> _file() async {
+    final explicitProvider = _explicitDirectoryProvider;
+    if (explicitProvider == null &&
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
     try {
-      final dir = await _directoryProvider();
+      final dir = await (explicitProvider ?? getApplicationSupportDirectory)();
       await dir.create(recursive: true);
       return File(p.join(dir.path, 'app_preferences.json'));
     } on MissingPluginException {

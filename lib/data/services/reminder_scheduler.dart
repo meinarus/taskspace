@@ -12,15 +12,23 @@ abstract class ReminderScheduler {
   Future<bool?> requestPermission();
   Future<bool> areNotificationsEnabled();
   Future<void> openNotificationSettings();
-  Future<void> syncTaskReminder(PlannerTask task);
+  Future<void> syncTaskReminder(PlannerTask task, {int? defaultMinutesBefore});
   Future<void> cancelTaskReminder(int taskId);
-  Future<void> syncScheduleReminder(ClassScheduleEntry entry);
+  Future<void> syncScheduleReminder(
+    ClassScheduleEntry entry, {
+    int? defaultMinutesBefore,
+  });
   Future<void> cancelScheduleReminder(int scheduleId);
   Future<void> showBrightspaceReconnectNotification();
   Future<void> cancelBrightspaceReconnectNotification();
   Future<void> resyncAll({
     required List<PlannerTask> tasks,
     required List<ClassScheduleEntry> schedules,
+    bool taskRemindersEnabled = true,
+    bool classRemindersEnabled = true,
+    int? defaultTaskMinutes,
+    int? defaultClassMinutes,
+    bool cancelUnscheduled = true,
   });
 }
 
@@ -30,9 +38,16 @@ int taskNotificationId(int taskId) => (taskId & 0x3FFFFFFF) * 2;
 
 int scheduleNotificationId(int scheduleId) => (scheduleId & 0x3FFFFFFF) * 2 + 1;
 
-DateTime? computeTaskReminderTime(PlannerTask task, DateTime now) {
+DateTime? computeTaskReminderTime(
+  PlannerTask task,
+  DateTime now, {
+  int? defaultMinutesBefore,
+}) {
   final dueAt = task.dueAt;
-  final minutesBefore = task.reminderMinutesBefore;
+  final minutesBefore = resolveEffectiveReminderMinutes(
+    task.reminderMinutesBefore,
+    defaultMinutesBefore,
+  );
   if (task.isCompleted || dueAt == null || minutesBefore == null) {
     return null;
   }
@@ -40,8 +55,15 @@ DateTime? computeTaskReminderTime(PlannerTask task, DateTime now) {
   return remindAt.isAfter(now) ? remindAt : null;
 }
 
-DateTime? computeNextClassReminderTime(ClassScheduleEntry entry, DateTime now) {
-  final minutesBefore = entry.reminderMinutesBefore;
+DateTime? computeNextClassReminderTime(
+  ClassScheduleEntry entry,
+  DateTime now, {
+  int? defaultMinutesBefore,
+}) {
+  final minutesBefore = resolveEffectiveReminderMinutes(
+    entry.reminderMinutesBefore,
+    defaultMinutesBefore,
+  );
   if (minutesBefore == null) return null;
   final todayStart = DateTime(now.year, now.month, now.day);
   final daysAhead = (entry.day.isoDay - now.weekday + 7) % 7;
@@ -210,9 +232,20 @@ class LocalReminderScheduler implements ReminderScheduler {
       tz.TZDateTime.from(localTime.toUtc(), _location);
 
   @override
-  Future<void> syncTaskReminder(PlannerTask task) async {
-    final remindAt = computeTaskReminderTime(task, _clock());
-    if (remindAt == null) {
+  Future<void> syncTaskReminder(
+    PlannerTask task, {
+    int? defaultMinutesBefore,
+  }) async {
+    final effectiveMinutes = resolveEffectiveReminderMinutes(
+      task.reminderMinutesBefore,
+      defaultMinutesBefore,
+    );
+    final remindAt = computeTaskReminderTime(
+      task,
+      _clock(),
+      defaultMinutesBefore: defaultMinutesBefore,
+    );
+    if (remindAt == null || effectiveMinutes == null) {
       await cancelTaskReminder(task.id);
       return;
     }
@@ -222,7 +255,7 @@ class LocalReminderScheduler implements ReminderScheduler {
       await _plugin.zonedSchedule(
         id: taskNotificationId(task.id),
         title: task.title,
-        body: formatReminderOffset(task.reminderMinutesBefore),
+        body: formatReminderOffset(effectiveMinutes),
         scheduledDate: _toTzDateTime(remindAt),
         notificationDetails: const NotificationDetails(
           android: AndroidNotificationDetails(
@@ -245,9 +278,20 @@ class LocalReminderScheduler implements ReminderScheduler {
   }
 
   @override
-  Future<void> syncScheduleReminder(ClassScheduleEntry entry) async {
-    final remindAt = computeNextClassReminderTime(entry, _clock());
-    if (remindAt == null) {
+  Future<void> syncScheduleReminder(
+    ClassScheduleEntry entry, {
+    int? defaultMinutesBefore,
+  }) async {
+    final effectiveMinutes = resolveEffectiveReminderMinutes(
+      entry.reminderMinutesBefore,
+      defaultMinutesBefore,
+    );
+    final remindAt = computeNextClassReminderTime(
+      entry,
+      _clock(),
+      defaultMinutesBefore: defaultMinutesBefore,
+    );
+    if (remindAt == null || effectiveMinutes == null) {
       await cancelScheduleReminder(entry.id);
       return;
     }
@@ -255,7 +299,7 @@ class LocalReminderScheduler implements ReminderScheduler {
     await _runPlugin(() async {
       final scheduleMode = await _androidScheduleMode();
       final offsetText = formatReminderOffset(
-        entry.reminderMinutesBefore,
+        effectiveMinutes,
         atZeroLabel: 'At class time',
       );
       final body = entry.location.isEmpty
@@ -322,16 +366,51 @@ class LocalReminderScheduler implements ReminderScheduler {
   Future<void> resyncAll({
     required List<PlannerTask> tasks,
     required List<ClassScheduleEntry> schedules,
+    bool taskRemindersEnabled = true,
+    bool classRemindersEnabled = true,
+    int? defaultTaskMinutes,
+    int? defaultClassMinutes,
+    bool cancelUnscheduled = true,
   }) async {
-    final hasAnyReminder =
-        tasks.any((t) => computeTaskReminderTime(t, _clock()) != null) ||
-        schedules.any((s) => s.reminderMinutesBefore != null);
-    if (!hasAnyReminder) return;
+    final now = _clock();
     for (final task in tasks) {
-      await syncTaskReminder(task);
+      if (!taskRemindersEnabled) {
+        if (cancelUnscheduled) {
+          await cancelTaskReminder(task.id);
+        }
+        continue;
+      }
+      final remindAt = computeTaskReminderTime(
+        task,
+        now,
+        defaultMinutesBefore: defaultTaskMinutes,
+      );
+      if (remindAt != null) {
+        await syncTaskReminder(task, defaultMinutesBefore: defaultTaskMinutes);
+      } else if (cancelUnscheduled) {
+        await cancelTaskReminder(task.id);
+      }
     }
     for (final entry in schedules) {
-      await syncScheduleReminder(entry);
+      if (!classRemindersEnabled) {
+        if (cancelUnscheduled) {
+          await cancelScheduleReminder(entry.id);
+        }
+        continue;
+      }
+      final remindAt = computeNextClassReminderTime(
+        entry,
+        now,
+        defaultMinutesBefore: defaultClassMinutes,
+      );
+      if (remindAt != null) {
+        await syncScheduleReminder(
+          entry,
+          defaultMinutesBefore: defaultClassMinutes,
+        );
+      } else if (cancelUnscheduled) {
+        await cancelScheduleReminder(entry.id);
+      }
     }
   }
 }

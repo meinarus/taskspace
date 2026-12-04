@@ -4,7 +4,6 @@ import '../../../../app/providers.dart';
 import '../../../../data/repositories/task_repository.dart';
 import '../../../../domain/models/planner_task.dart';
 import '../../../../domain/models/task_organization.dart';
-import '../../settings/view_models/settings_providers.dart';
 
 final tasksProvider = StreamProvider.autoDispose<List<PlannerTask>>((ref) {
   return ref.watch(taskRepositoryProvider).watchTasks();
@@ -53,10 +52,7 @@ class TaskActions extends Notifier<AsyncValue<void>> {
     try {
       final repository = ref.read(taskRepositoryProvider);
       final id = await repository.createTask(draft);
-      final created = await repository.getTask(id);
-      if (created != null) {
-        await _syncReminderIfEnabled(created);
-      }
+      await _reconcileTaskReminder(id);
       if (ref.mounted) state = const AsyncData(null);
       return id;
     } catch (error, stackTrace) {
@@ -68,37 +64,42 @@ class TaskActions extends Notifier<AsyncValue<void>> {
   Future<bool> updateTask(int id, TaskDraft draft) =>
       _changeTask(id, (repository) async {
         await repository.updateTask(id, draft);
-        final updated = await repository.getTask(id);
-        if (updated != null) {
-          await _syncReminderIfEnabled(updated);
-        }
+        await _reconcileTaskReminder(id);
       });
 
   Future<bool> deleteTask(int id) => _changeTask(id, (repository) async {
     await repository.deleteTask(id);
-    await ref.read(reminderSchedulerProvider).cancelTaskReminder(id);
+    await ref.read(remindersMutexProvider).synchronized(() async {
+      await ref.read(reminderSchedulerProvider).cancelTaskReminder(id);
+    });
   });
 
   Future<bool> setCompleted(int id, bool completed) =>
       _changeTask(id, (repository) async {
         final nextId = await repository.setCompleted(id, completed);
-        final updated = await repository.getTask(id);
-        if (updated != null) {
-          await _syncReminderIfEnabled(updated);
-        }
+        await _reconcileTaskReminder(id);
         if (nextId != null) {
-          final next = await repository.getTask(nextId);
-          if (next != null) await _syncReminderIfEnabled(next);
+          await _reconcileTaskReminder(nextId);
         }
       });
 
-  Future<void> _syncReminderIfEnabled(PlannerTask task) async {
+  Future<void> _reconcileTaskReminder(int taskId) async {
+    final mutex = ref.read(remindersMutexProvider);
+    final repository = ref.read(taskRepositoryProvider);
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
     final scheduler = ref.read(reminderSchedulerProvider);
-    if (ref.read(appPreferencesProvider).taskRemindersEnabled) {
-      await scheduler.syncTaskReminder(task);
-    } else {
-      await scheduler.cancelTaskReminder(task.id);
-    }
+    await mutex.synchronized(() async {
+      final prefs = await prefsRepo.load(forceRefresh: true);
+      final freshTask = await repository.getTask(taskId);
+      if (freshTask == null || !prefs.taskRemindersEnabled) {
+        await scheduler.cancelTaskReminder(taskId);
+      } else {
+        await scheduler.syncTaskReminder(
+          freshTask,
+          defaultMinutesBefore: prefs.defaultTaskReminderMinutes,
+        );
+      }
+    });
   }
 
   Future<bool> _changeTask(
