@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/brightspace_account.dart';
+import '../../../core/theme/app_theme.dart';
 import '../view_models/brightspace_providers.dart';
 
 class BrightspaceCoursesScreen extends ConsumerStatefulWidget {
@@ -139,185 +140,249 @@ class _BrightspaceCoursesScreenState
     final unavailableCount = account.selectedCourseIds
         .where((id) => !account.courses.any((course) => course.id == id))
         .length;
+    final tokens = TaskspaceColors.of(context);
+    final theme = Theme.of(context);
+
     return DefaultTabController(
       key: ValueKey(tabs.map((tab) => tab.$1).join('|')),
       length: tabs.length,
       initialIndex: tabIndex < 0 ? 0 : tabIndex,
-      child: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Select courses for coursework imports. You can change these anytime.',
+      child: Column(
+        children: [
+          Expanded(
+            child: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Select courses for coursework imports. You can change these anytime.',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Deselecting a course stops future syncing. Tasks already imported stay saved.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (account.needsReconnect) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'Showing saved courses. Reconnect Brightspace to update this list.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.error,
+                            ),
+                          ),
+                        ],
+                        if (unavailableCount > 0) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            '$unavailableCount previously selected courses are no longer in this list. Saving will remove them from your selection.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        if (account.semesterDetailsUnavailable) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'Some semester details could not be loaded. All accessible courses are still listed in All.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 14),
+                        TextField(
+                          key: const Key('course-search'),
+                          enabled: !busy,
+                          decoration: const InputDecoration(
+                            labelText: 'Search courses',
+                            prefixIcon: Icon(Icons.search),
+                          ),
+                          onChanged: (value) => setState(
+                            () => _query = value.trim().toLowerCase(),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Deselecting a course stops future syncing. Tasks already imported stay saved.',
+                ),
+                SliverToBoxAdapter(
+                  child: TabBar(
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    onTap: (index) =>
+                        setState(() => _courseTab = tabs[index].$1),
+                    tabs: [
+                      for (final tab in tabs)
+                        Tab(
+                          key: ValueKey('course-tab-${tab.$1}'),
+                          child: Tooltip(
+                            message: tab.$2,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 240),
+                              child: Text(
+                                tab.$2,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  if (account.needsReconnect) ...[
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Showing saved courses. Reconnect Brightspace to update this list.',
+                ),
+                SliverToBoxAdapter(
+                  child: CheckboxListTile(
+                    key: const Key('select-all-courses'),
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text('Select all'),
+                    subtitle: Text(
+                      '${courses.length} ${courses.length == 1 ? 'course' : 'courses'} shown',
                     ),
-                  ],
-                  if (unavailableCount > 0) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '$unavailableCount previously selected courses are no longer in this list. Saving will remove them from your selection.',
-                    ),
-                  ],
-                  if (account.semesterDetailsUnavailable) ...[
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Some semester details could not be loaded. All accessible courses are still listed in All.',
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  TextField(
-                    key: const Key('course-search'),
-                    enabled: !busy,
-                    decoration: const InputDecoration(
-                      labelText: 'Search courses',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onChanged: (value) =>
-                        setState(() => _query = value.trim().toLowerCase()),
+                    tristate: true,
+                    value: allShownSelected
+                        ? true
+                        : anyShownSelected
+                        ? null
+                        : false,
+                    onChanged: busy || shownIds.isEmpty
+                        ? null
+                        : (_) => setState(() {
+                            if (allShownSelected) {
+                              _selected!.removeAll(shownIds);
+                            } else {
+                              _selected!.addAll(shownIds);
+                            }
+                          }),
                   ),
-                ],
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: TabBar(
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              onTap: (index) => setState(() => _courseTab = tabs[index].$1),
-              tabs: [
-                for (final tab in tabs)
-                  Tab(
-                    key: ValueKey('course-tab-${tab.$1}'),
-                    child: Tooltip(
-                      message: tab.$2,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 240),
+                ),
+                if (courses.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
                         child: Text(
-                          tab.$2,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          account.courses.isEmpty
+                              ? 'No accessible courses were found. Refresh courses after your school enrolls you.'
+                              : _query.isNotEmpty
+                              ? 'No courses match your search.'
+                              : 'No courses in this tab.',
                         ),
                       ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                    sliver: SliverList.builder(
+                      itemCount: courses.length,
+                      itemBuilder: (context, index) {
+                        final course = courses[index];
+                        final isFirst = index == 0;
+                        final isLast = index == courses.length - 1;
+                        final radius = BorderRadius.vertical(
+                          top: isFirst
+                              ? const Radius.circular(16)
+                              : Radius.zero,
+                          bottom: isLast
+                              ? const Radius.circular(16)
+                              : Radius.zero,
+                        );
+                        return DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: tokens.card,
+                            borderRadius: radius,
+                            border: Border(
+                              top: isFirst
+                                  ? BorderSide(color: tokens.cardBorder)
+                                  : BorderSide.none,
+                              bottom: BorderSide(color: tokens.cardBorder),
+                              left: BorderSide(color: tokens.cardBorder),
+                              right: BorderSide(color: tokens.cardBorder),
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: radius,
+                            child: CheckboxListTile(
+                              key: ValueKey('course-${course.id}'),
+                              title: Text(course.name),
+                              subtitle: course.code.isEmpty
+                                  ? null
+                                  : Text(course.code),
+                              value: _selected!.contains(course.id),
+                              controlAffinity: ListTileControlAffinity.leading,
+                              onChanged: busy
+                                  ? null
+                                  : (checked) => setState(() {
+                                      if (checked == true) {
+                                        _selected!.add(course.id);
+                                      } else {
+                                        _selected!.remove(course.id);
+                                      }
+                                    }),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
               ],
             ),
           ),
-          SliverToBoxAdapter(
-            child: CheckboxListTile(
-              key: const Key('select-all-courses'),
-              controlAffinity: ListTileControlAffinity.leading,
-              title: const Text('Select all'),
-              subtitle: Text(
-                '${courses.length} ${courses.length == 1 ? 'course' : 'courses'} shown',
-              ),
-              tristate: true,
-              value: allShownSelected
-                  ? true
-                  : anyShownSelected
-                  ? null
-                  : false,
-              onChanged: busy || shownIds.isEmpty
-                  ? null
-                  : (_) => setState(() {
-                      if (allShownSelected) {
-                        _selected!.removeAll(shownIds);
-                      } else {
-                        _selected!.addAll(shownIds);
-                      }
-                    }),
-            ),
-          ),
-          const SliverToBoxAdapter(
-            child: Divider(height: 1, indent: 16, endIndent: 16),
-          ),
-          if (courses.isEmpty)
-            SliverToBoxAdapter(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    account.courses.isEmpty
-                        ? 'No accessible courses were found. Refresh courses after your school enrolls you.'
-                        : _query.isNotEmpty
-                        ? 'No courses match your search.'
-                        : 'No courses in this tab.',
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null) ...[
+                  Text(
+                    error.toString(),
+                    style: TextStyle(color: theme.colorScheme.error),
                   ),
-                ),
-              ),
-            )
-          else
-            SliverList.builder(
-              itemCount: courses.length,
-              itemBuilder: (context, index) {
-                final course = courses[index];
-                return CheckboxListTile(
-                  key: ValueKey('course-${course.id}'),
-                  title: Text(course.name),
-                  subtitle: course.code.isEmpty ? null : Text(course.code),
-                  value: _selected!.contains(course.id),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  onChanged: busy
-                      ? null
-                      : (checked) => setState(() {
-                          if (checked == true) {
-                            _selected!.add(course.id);
-                          } else {
-                            _selected!.remove(course.id);
-                          }
-                        }),
-                );
-              },
-            ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (error != null) ...[
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
                     Text(
-                      error.toString(),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                      '${_selected!.length} selected',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                  ],
-                  Text('${_selected!.length} selected'),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: busy
-                        ? null
-                        : () async {
-                            final saved = await ref
-                                .read(brightspaceActionsProvider.notifier)
-                                .saveSelection({..._selected!});
-                            if (saved && mounted) {
-                              unawaited(
-                                ref
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                final saved = await ref
                                     .read(brightspaceActionsProvider.notifier)
-                                    .autoSync(force: true),
-                              );
-                              _leave();
-                            }
-                          },
-                    child: Text(busy ? 'Saving…' : 'Save courses'),
-                  ),
-                ],
-              ),
+                                    .saveSelection({..._selected!});
+                                if (saved && mounted) {
+                                  unawaited(
+                                    ref
+                                        .read(
+                                          brightspaceActionsProvider.notifier,
+                                        )
+                                        .autoSync(force: true),
+                                  );
+                                  _leave();
+                                }
+                              },
+                        child: Text(busy ? 'Saving…' : 'Save courses'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],
