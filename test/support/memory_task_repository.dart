@@ -1,11 +1,18 @@
 import 'dart:async';
 
 import 'package:taskspace/data/repositories/task_repository.dart';
+import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/reminder.dart';
+import 'package:taskspace/domain/models/task_organization.dart';
+
+import 'memory_organization_repository.dart';
 
 class MemoryTaskRepository implements TaskRepository {
+  MemoryTaskRepository({this.organization});
+
+  final MemoryOrganizationRepository? organization;
   final records = <int, PlannerTask>{};
   final _brightspaceSourceNotes = <int, String>{};
   final _changes = StreamController<List<PlannerTask>>.broadcast();
@@ -121,8 +128,9 @@ class MemoryTaskRepository implements TaskRepository {
   Future<BrightspaceCourseworkChanges> syncBrightspaceCoursework(
     String origin,
     List<BrightspaceCourseworkItem> items,
-    DateTime syncedAt,
-  ) async {
+    DateTime syncedAt, {
+    BrightspaceImportFolders? importFolders,
+  }) async {
     _checkWrite();
     final existingByKey = <(String, BrightspaceItemKind, String), PlannerTask>{
       for (final task in records.values)
@@ -136,11 +144,71 @@ class MemoryTaskRepository implements TaskRepository {
             task.brightspaceItemId!,
           ): task,
     };
+    var workingImportFolders = importFolders;
+    var importFoldersChanged = false;
     final seenKeys = <(String, BrightspaceItemKind, String)>{};
     final completedTaskIds = <int>[];
     var imported = 0;
     var updated = 0;
     var unchanged = 0;
+
+    Future<int?> resolveNewItemFolderId(BrightspaceItemKind kind) async {
+      final routing = workingImportFolders;
+      if (routing == null ||
+          routing.mode == BrightspaceImportFolderMode.inbox) {
+        return null;
+      }
+      final destination = routing.destinationFor(kind);
+      final org = organization;
+      switch (destination.target) {
+        case BrightspaceFolderTargetKind.inbox:
+          return null;
+        case BrightspaceFolderTargetKind.folder:
+          final id = destination.folderId;
+          if (id == null) return null;
+          if (org == null) return id;
+          final liveName = org.catalog.nameOf(OrganizationKind.folder, id);
+          if (liveName == null) return null;
+          if (liveName != destination.folderName) {
+            workingImportFolders = routing.withDestination(
+              kind,
+              BrightspaceFolderDestination.folder(id: id, name: liveName),
+            );
+            importFoldersChanged = true;
+          }
+          return id;
+        case BrightspaceFolderTargetKind.autoDefault:
+          if (org == null) return null;
+          final fallbackName = kind == BrightspaceItemKind.quiz
+              ? BrightspaceImportFolders.defaultQuizFolderName
+              : BrightspaceImportFolders.defaultAssignmentFolderName;
+          final rawName = destination.folderName?.trim() ?? '';
+          final desiredName = rawName.isEmpty ? fallbackName : rawName;
+          final lowerName = desiredName.toLowerCase();
+          OrganizationItem? match;
+          for (final folder in org.catalog.ofKind(OrganizationKind.folder)) {
+            if (folder.name.trim().toLowerCase() == lowerName) {
+              match = folder;
+              break;
+            }
+          }
+          final int folderId;
+          final String folderName;
+          if (match != null) {
+            folderId = match.id;
+            folderName = match.name;
+          } else {
+            folderId = await org.create(OrganizationKind.folder, desiredName);
+            folderName = desiredName;
+          }
+          workingImportFolders = routing.withDestination(
+            kind,
+            BrightspaceFolderDestination.folder(id: folderId, name: folderName),
+          );
+          importFoldersChanged = true;
+          return folderId;
+      }
+    }
 
     for (final item in items) {
       final title = item.title.trim();
@@ -153,6 +221,7 @@ class MemoryTaskRepository implements TaskRepository {
       final completedAt = item.completedAt?.toLocal();
       final existing = existingByKey[key];
       if (existing == null) {
+        final targetFolderId = await resolveNewItemFolderId(item.kind);
         final id = _nextId++;
         _brightspaceSourceNotes[id] = notes;
         records[id] = PlannerTask(
@@ -165,6 +234,7 @@ class MemoryTaskRepository implements TaskRepository {
           createdAt: syncedAt,
           updatedAt: syncedAt,
           completedAt: completedAt,
+          folderId: targetFolderId,
           brightspaceOrigin: origin,
           brightspaceCourseId: item.courseId,
           brightspaceItemKind: item.kind,
@@ -217,6 +287,7 @@ class MemoryTaskRepository implements TaskRepository {
       updated: updated,
       unchanged: unchanged,
       completedTaskIds: List<int>.unmodifiable(completedTaskIds),
+      resolvedImportFolders: importFoldersChanged ? workingImportFolders : null,
     );
   }
 

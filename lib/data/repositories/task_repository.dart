@@ -1,3 +1,4 @@
+import '../../domain/models/brightspace_account.dart';
 import '../../domain/models/brightspace_coursework.dart';
 import '../../domain/models/planner_task.dart';
 
@@ -6,6 +7,7 @@ typedef BrightspaceCourseworkChanges = ({
   int updated,
   int unchanged,
   List<int> completedTaskIds,
+  BrightspaceImportFolders? resolvedImportFolders,
 });
 
 abstract class TaskRepository {
@@ -21,6 +23,7 @@ abstract class TaskRepository {
   Future<BrightspaceCourseworkChanges> syncBrightspaceCoursework(
     String origin,
     List<BrightspaceCourseworkItem> items,
-    DateTime syncedAt,
-  );
+    DateTime syncedAt, {
+    BrightspaceImportFolders? importFolders,
+  });
 }
