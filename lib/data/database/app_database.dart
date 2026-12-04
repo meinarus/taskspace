@@ -78,14 +78,33 @@ class ClassSchedules extends Table {
   DateTimeColumn get updatedAt => dateTime()();
 }
 
+@DataClassName('AppMetadataRecord')
+class AppMetadata extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {key};
+}
+
 @DriftDatabase(
-  tables: [Tasks, Subjects, Folders, Labels, TaskLabels, ClassSchedules],
+  tables: [
+    Tasks,
+    Subjects,
+    Folders,
+    Labels,
+    TaskLabels,
+    ClassSchedules,
+    AppMetadata,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
+  static const brightspaceReplaceEpochKey = 'brightspace_replace_epoch';
+
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -133,6 +152,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 8) {
           await migrator.addColumn(tasks, tasks.doAt);
         }
+        if (from < 9) {
+          await migrator.createTable(appMetadata);
+        }
       });
     },
     beforeOpen: (details) async {
@@ -141,6 +163,25 @@ class AppDatabase extends _$AppDatabase {
       await customStatement('PRAGMA journal_mode = WAL');
     },
   );
+
+  Future<int> getBrightspaceReplaceEpoch() async {
+    final row =
+        await (select(appMetadata)
+              ..where((t) => t.key.equals(brightspaceReplaceEpochKey)))
+            .getSingleOrNull();
+    return int.tryParse(row?.value ?? '') ?? 0;
+  }
+
+  Future<int> incrementBrightspaceReplaceEpoch() async {
+    final next = await getBrightspaceReplaceEpoch() + 1;
+    await into(appMetadata).insertOnConflictUpdate(
+      AppMetadataCompanion.insert(
+        key: brightspaceReplaceEpochKey,
+        value: '$next',
+      ),
+    );
+    return next;
+  }
 
   Future<void> _createBrightspaceIndex() => customStatement(
     'CREATE UNIQUE INDEX IF NOT EXISTS tasks_brightspace_item_unique '

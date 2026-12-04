@@ -15,6 +15,10 @@ final brightspaceAccountProvider =
       return ref.watch(brightspaceRepositoryProvider).readAccount();
     });
 
+final brightspaceReplaceEpochProvider = FutureProvider.autoDispose<int>((ref) {
+  return ref.watch(taskRepositoryProvider).getBrightspaceReplaceEpoch();
+});
+
 final brightspaceSyncSummaryProvider =
     NotifierProvider<BrightspaceSyncSummaryNotifier, BrightspaceSyncSummary?>(
       BrightspaceSyncSummaryNotifier.new,
@@ -59,15 +63,20 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
       final credentials = await ref
           .read(brightspaceBrowserSessionProvider)
           .readCredentials(origin);
-      final account = await ref
-          .read(brightspaceRepositoryProvider)
-          .connect(origin, credentials);
+      final brightspace = ref.read(brightspaceRepositoryProvider);
+      final account = await brightspace.connect(origin, credentials);
       connected = account;
       await _ensureSelectedCourseSubjects(account);
-      await _configureSchedulerSafely(account);
-      await ref
-          .read(reminderSchedulerProvider)
-          .cancelBrightspaceReconnectNotification();
+      await brightspace.mutex.synchronized(() async {
+        final current = await brightspace.readAccount();
+        if (current != null &&
+            current.connectionToken == account.connectionToken) {
+          await _configureSchedulerSafely(current);
+          await ref
+              .read(reminderSchedulerProvider)
+              .cancelBrightspaceReconnectNotification();
+        }
+      });
     });
     final account = connected;
     if (ok &&
@@ -118,6 +127,104 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
     return ok;
   }
 
+  Future<bool> updateImportFolders(BrightspaceImportFolders folders) =>
+      _run(() async {
+        final dbReplaceEpoch = await ref
+            .read(taskRepositoryProvider)
+            .getBrightspaceReplaceEpoch();
+        await ref
+            .read(brightspaceRepositoryProvider)
+            .setImportFolders(folders, replaceEpoch: dbReplaceEpoch);
+      });
+
+  /// Creates (or selects a case-insensitive existing match) a folder for [kind]
+  /// and saves it as the import destination. Returns `null` on success, or a
+  /// user-facing validation/error message.
+  Future<String?> createAndSelectImportFolder(
+    BrightspaceItemKind kind,
+    String name,
+  ) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      return 'Enter a folder name.';
+    }
+    if (state.isLoading) {
+      return 'Another Brightspace action is already in progress.';
+    }
+    state = const AsyncLoading();
+    try {
+      final orgRepo = ref.read(organizationRepositoryProvider);
+      final catalog = await orgRepo.getCatalog();
+      OrganizationItem? existing;
+      final normalized = trimmed.toLowerCase();
+      for (final folder in catalog.ofKind(OrganizationKind.folder)) {
+        if (folder.name.trim().toLowerCase() == normalized) {
+          existing = folder;
+          break;
+        }
+      }
+
+      final int folderId;
+      final String folderName;
+      if (existing != null) {
+        folderId = existing.id;
+        folderName = existing.name;
+      } else {
+        try {
+          folderId = await orgRepo.create(OrganizationKind.folder, trimmed);
+          folderName = trimmed;
+        } on OrganizationException catch (error) {
+          if (ref.mounted) state = const AsyncData(null);
+          return error.message;
+        }
+      }
+
+      final dbReplaceEpoch = await ref
+          .read(taskRepositoryProvider)
+          .getBrightspaceReplaceEpoch();
+      final brightspace = ref.read(brightspaceRepositoryProvider);
+      final account = await brightspace.readAccount();
+      if (account == null) {
+        if (ref.mounted) {
+          ref.invalidate(brightspaceAccountProvider);
+          state = const AsyncData(null);
+        }
+        return const BrightspaceException(BrightspaceFailure.expired).message;
+      }
+      final reconciled = account.importFolders.reconcileWithEpoch(
+        dbReplaceEpoch,
+      );
+      final next = reconciled
+          .copyWith(mode: BrightspaceImportFolderMode.byKind)
+          .withDestination(
+            kind,
+            BrightspaceFolderDestination.folder(id: folderId, name: folderName),
+          );
+      await brightspace.setImportFolders(next, replaceEpoch: dbReplaceEpoch);
+      if (ref.mounted) {
+        ref.invalidate(organizationCatalogProvider);
+        ref.invalidate(brightspaceAccountProvider);
+        state = const AsyncData(null);
+      }
+      return null;
+    } on OrganizationException catch (error) {
+      if (ref.mounted) state = const AsyncData(null);
+      return error.message;
+    } on BrightspaceException catch (error) {
+      if (ref.mounted) {
+        ref.invalidate(brightspaceAccountProvider);
+        state = const AsyncData(null);
+      }
+      return error.message;
+    } catch (_) {
+      if (ref.mounted) {
+        ref.invalidate(brightspaceAccountProvider);
+        state = const AsyncData(null);
+      }
+      return const BrightspaceException(BrightspaceFailure.storage).message;
+    }
+  }
+
   Future<BrightspaceSyncSummary?> syncCoursework() async {
     if (_inFlightAutoSync != null) {
       await _inFlightAutoSync;
@@ -131,6 +238,7 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
         tasks: ref.read(taskRepositoryProvider),
         reminders: ref.read(reminderSchedulerProvider),
         organization: ref.read(organizationRepositoryProvider),
+        syncScheduler: ref.read(brightspaceSyncSchedulerProvider),
       );
       summary = outcome.summary;
       if (ref.mounted && summary != null) {
@@ -185,6 +293,12 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
         tasks: ref.read(taskRepositoryProvider),
         reminders: ref.read(reminderSchedulerProvider),
         organization: ref.read(organizationRepositoryProvider),
+        syncScheduler: ref.read(brightspaceSyncSchedulerProvider),
+        shouldNotifyReconnect: () async {
+          if (!ref.mounted) return false;
+          final prefs = await ref.read(preferencesRepositoryProvider).load();
+          return ref.mounted && prefs.reconnectNotificationsEnabled;
+        },
         requireAutoSyncEnabled: true,
         minInterval: force ? null : autoSyncInterval,
       );
@@ -199,19 +313,8 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
       }
       return outcome.summary;
     } on BrightspaceException catch (error) {
-      if (error.kind == BrightspaceFailure.expired) {
-        await _cancelSchedulerSafely();
-        if (ref.mounted) {
-          final prefs = await ref.read(preferencesRepositoryProvider).load();
-          if (ref.mounted && prefs.reconnectNotificationsEnabled) {
-            await ref
-                .read(reminderSchedulerProvider)
-                .showBrightspaceReconnectNotification();
-          }
-          if (ref.mounted) {
-            ref.invalidate(brightspaceAccountProvider);
-          }
-        }
+      if (error.kind == BrightspaceFailure.expired && ref.mounted) {
+        ref.invalidate(brightspaceAccountProvider);
       }
       return null;
     } catch (_) {

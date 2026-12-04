@@ -18,6 +18,7 @@ import 'brightspace_storage.dart';
 import 'brightspace_sync_scheduler.dart';
 import 'home_widget_updater.dart';
 import 'reminder_scheduler.dart';
+import 'taskspace_mutex.dart';
 
 class BrightspaceSyncOutcome {
   const BrightspaceSyncOutcome({this.summary, this.retryLater = false});
@@ -31,53 +32,156 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
   required TaskRepository tasks,
   required ReminderScheduler reminders,
   OrganizationRepository? organization,
+  BrightspaceSyncScheduler? syncScheduler,
+  Future<bool> Function()? shouldNotifyReconnect,
   DateTime Function()? clock,
   bool requireAutoSyncEnabled = false,
   Duration? minInterval,
 }) async {
-  final account = await brightspace.readAccount();
-  if (account == null) {
+  final snapshot = await brightspace.readAccount();
+  if (snapshot == null) {
     throw const BrightspaceException(BrightspaceFailure.expired);
   }
-  if (requireAutoSyncEnabled && !account.autoSyncEnabled) {
+  if (requireAutoSyncEnabled && !snapshot.autoSyncEnabled) {
     return const BrightspaceSyncOutcome();
   }
-  if (account.needsReconnect || account.selectedCourseIds.isEmpty) {
+  if (snapshot.needsReconnect || snapshot.selectedCourseIds.isEmpty) {
     return const BrightspaceSyncOutcome();
   }
   final now = (clock ?? DateTime.now)();
   if (minInterval != null &&
-      account.lastSyncedAt != null &&
-      now.difference(account.lastSyncedAt!) < minInterval) {
+      snapshot.lastSyncedAt != null &&
+      now.difference(snapshot.lastSyncedAt!) < minInterval) {
     return const BrightspaceSyncOutcome();
   }
 
-  final fetched = await brightspace.fetchSelectedCoursework();
-  await organization?.ensureItems(
-    OrganizationKind.subject,
-    account.selectedCourses.map((course) => course.name),
-  );
-  final counts = await tasks.syncBrightspaceCoursework(
-    fetched.origin,
-    fetched.items,
-    now,
-  );
-  for (final taskId in counts.completedTaskIds) {
-    await reminders.cancelTaskReminder(taskId);
+  late final BrightspaceCourseworkResult fetched;
+  try {
+    fetched = await brightspace.fetchSelectedCoursework(
+      expectedOrigin: snapshot.origin,
+      expectedUserId: snapshot.userId,
+      expectedConnectionToken: snapshot.connectionToken,
+      markExpiredOnFailure: false,
+    );
+  } on BrightspaceException catch (error) {
+    if (error.kind == BrightspaceFailure.expired) {
+      final expiredForCurrentSession = await brightspace.mutex.synchronized(
+        () async {
+          final marked = await brightspace.markNeedsReconnectIfTokenMatches(
+            origin: snapshot.origin,
+            userId: snapshot.userId,
+            connectionToken: snapshot.connectionToken,
+          );
+          if (!marked) return false;
+          if (syncScheduler != null) {
+            try {
+              await syncScheduler.cancel();
+            } catch (_) {
+              // Ignore scheduler cancel errors during expiry handling.
+            }
+          }
+          if (shouldNotifyReconnect != null) {
+            try {
+              if (await shouldNotifyReconnect()) {
+                await reminders.showBrightspaceReconnectNotification();
+              }
+            } catch (_) {
+              // Ignore notification errors during expiry handling.
+            }
+          }
+          return true;
+        },
+      );
+      if (!expiredForCurrentSession) {
+        // The connection was replaced or disconnected while the fetch was in
+        // flight; do not cancel the new session's sync or emit a stale alert.
+        return const BrightspaceSyncOutcome();
+      }
+    }
+    rethrow;
   }
-  await brightspace.recordSync(now);
-  return BrightspaceSyncOutcome(
-    summary: BrightspaceSyncSummary(
-      importedCount: counts.imported,
-      updatedCount: counts.updated,
-      unchangedCount: counts.unchanged,
-      courseCount: account.selectedCourseIds.length,
-      partialCourseCount: fetched.partialCourseIds.length,
-      completionUnavailableCourseCount:
-          fetched.completionUnavailableCourseIds.length,
-      syncedAt: now,
-    ),
-  );
+
+  return brightspace.mutex.synchronized(() async {
+    final currentAccount = await brightspace.readAccount();
+    if (currentAccount == null ||
+        currentAccount.origin != snapshot.origin ||
+        currentAccount.userId != snapshot.userId ||
+        currentAccount.connectionToken != snapshot.connectionToken) {
+      return const BrightspaceSyncOutcome();
+    }
+    if (requireAutoSyncEnabled && !currentAccount.autoSyncEnabled) {
+      return const BrightspaceSyncOutcome();
+    }
+    if (currentAccount.needsReconnect ||
+        currentAccount.selectedCourseIds.isEmpty) {
+      return const BrightspaceSyncOutcome();
+    }
+
+    final allowedCourseIds = currentAccount.selectedCourseIds;
+    final filteredItems = [
+      for (final item in fetched.items)
+        if (allowedCourseIds.contains(item.courseId)) item,
+    ];
+    final filteredPartial = fetched.partialCourseIds.intersection(
+      allowedCourseIds,
+    );
+    final filteredCompletionUnavailable = fetched.completionUnavailableCourseIds
+        .intersection(allowedCourseIds);
+
+    final dbReplaceEpoch = await tasks.getBrightspaceReplaceEpoch();
+    final reconciledFolders = currentAccount.importFolders.reconcileWithEpoch(
+      dbReplaceEpoch,
+    );
+
+    await organization?.ensureItems(
+      OrganizationKind.subject,
+      currentAccount.selectedCourses.map((course) => course.name),
+    );
+    final counts = await tasks.syncBrightspaceCoursework(
+      fetched.origin,
+      filteredItems,
+      now,
+      importFolders: reconciledFolders,
+    );
+    for (final taskId in counts.completedTaskIds) {
+      await reminders.cancelTaskReminder(taskId);
+    }
+
+    final nextFolders =
+        counts.resolvedImportFolders ??
+        (reconciledFolders != currentAccount.importFolders
+            ? reconciledFolders
+            : null);
+    if (nextFolders != null) {
+      await brightspace.updateImportFoldersIfUnchanged(
+        origin: snapshot.origin,
+        userId: snapshot.userId,
+        connectionToken: snapshot.connectionToken,
+        expected: currentAccount.importFolders,
+        updated: nextFolders.copyWith(replaceEpoch: dbReplaceEpoch),
+        replaceEpoch: dbReplaceEpoch,
+      );
+    }
+
+    await brightspace.recordSyncIfTokenMatches(
+      now,
+      origin: snapshot.origin,
+      userId: snapshot.userId,
+      connectionToken: snapshot.connectionToken,
+    );
+
+    return BrightspaceSyncOutcome(
+      summary: BrightspaceSyncSummary(
+        importedCount: counts.imported,
+        updatedCount: counts.updated,
+        unchangedCount: counts.unchanged,
+        courseCount: currentAccount.selectedCourseIds.length,
+        partialCourseCount: filteredPartial.length,
+        completionUnavailableCourseCount: filteredCompletionUnavailable.length,
+        syncedAt: now,
+      ),
+    );
+  });
 }
 
 @pragma('vm:entry-point')
@@ -91,6 +195,7 @@ void brightspaceWorkmanagerDispatcher() {
       final brightspace = BrightspaceRepository(
         api: api,
         storage: SecureBrightspaceStorage(),
+        mutex: sharedBrightspaceMutex,
       );
       final tasks = DriftTaskRepository(database);
       final schedules = DriftScheduleRepository(database);
@@ -100,6 +205,16 @@ void brightspaceWorkmanagerDispatcher() {
         tasks: tasks,
         reminders: reminders,
         organization: organization,
+        syncScheduler: WorkmanagerBrightspaceSyncScheduler(),
+        shouldNotifyReconnect: () async {
+          final prefsRepo = FilePreferencesRepository();
+          try {
+            final prefs = await prefsRepo.load();
+            return prefs.reconnectNotificationsEnabled;
+          } finally {
+            await prefsRepo.close();
+          }
+        },
         requireAutoSyncEnabled: true,
       );
       try {
@@ -113,22 +228,9 @@ void brightspaceWorkmanagerDispatcher() {
       }
       return true;
     } on BrightspaceException catch (error) {
-      if (error.kind == BrightspaceFailure.expired) {
-        final prefsRepo = FilePreferencesRepository();
-        try {
-          final prefs = await prefsRepo.load();
-          if (prefs.reconnectNotificationsEnabled) {
-            await reminders.showBrightspaceReconnectNotification();
-          }
-        } catch (_) {
-          // Ignore notification errors in background isolate.
-        } finally {
-          await prefsRepo.close();
-        }
-        await WorkmanagerBrightspaceSyncScheduler().cancel();
-      }
       // Transient network issues can be retried by WorkManager; expired sessions
-      // or storage errors wait until the user opens the app and reconnects.
+      // (already handled atomically inside runBrightspaceCourseworkSync) or
+      // storage errors wait until the user opens the app and reconnects.
       return error.kind != BrightspaceFailure.network;
     } catch (_) {
       return false;

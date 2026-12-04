@@ -1,17 +1,27 @@
 import 'dart:convert';
 
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/database/app_database.dart';
 import 'package:taskspace/data/repositories/backup_repository.dart';
+import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/data/repositories/drift_organization_repository.dart';
 import 'package:taskspace/data/repositories/drift_schedule_repository.dart';
 import 'package:taskspace/data/repositories/drift_task_repository.dart';
+import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/class_schedule.dart';
 import 'package:taskspace/domain/models/planner_backup.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/ui/features/backup/view_models/backup_providers.dart';
+
+import '../../support/brightspace_fakes.dart';
+import '../../support/fake_home_widget_updater.dart';
+import '../../support/fake_reminder_scheduler.dart';
+import '../../support/memory_preferences_repository.dart';
 
 void main() {
   group('PlannerBackup.parseJson validation', () {
@@ -394,6 +404,140 @@ void main() {
         allSchedules.map((s) => s.subjectName),
         containsAll(['Math', 'Physics']),
       );
+    });
+
+    test('BackupActions.restoreBackup Replace increments replaceEpoch, resets bound Brightspace folder IDs by live name, and isolates secure-storage failures', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final organization = DriftOrganizationRepository(db);
+      final tasks = DriftTaskRepository(db);
+      final schedules = DriftScheduleRepository(db);
+      final backupRepo = DriftBackupRepository(db);
+      final storage = MemoryBrightspaceStorage();
+      final api = FakeBrightspaceApi();
+      final brightspace = BrightspaceRepository(api: api, storage: storage);
+      final reminders = FakeReminderScheduler();
+      final widgets = FakeHomeWidgetUpdater();
+      final prefs = MemoryPreferencesRepository();
+      addTearDown(api.close);
+      addTearDown(widgets.close);
+      addTearDown(prefs.close);
+
+      final folderId = await organization.create(
+        OrganizationKind.folder,
+        'Homework',
+      );
+      await brightspace.connect('https://school.example', testCredentials);
+      await brightspace.setImportFolders(
+        BrightspaceImportFolders(
+          mode: BrightspaceImportFolderMode.byKind,
+          assignments: BrightspaceFolderDestination.folder(
+            id: folderId,
+            name: 'Assignments',
+          ),
+          quizzes: const BrightspaceFolderDestination.inbox(),
+          replaceEpoch: 0,
+        ),
+        replaceEpoch: 0,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          taskRepositoryProvider.overrideWithValue(tasks),
+          organizationRepositoryProvider.overrideWithValue(organization),
+          scheduleRepositoryProvider.overrideWithValue(schedules),
+          backupRepositoryProvider.overrideWithValue(backupRepo),
+          brightspaceRepositoryProvider.overrideWithValue(brightspace),
+          reminderSchedulerProvider.overrideWithValue(reminders),
+          homeWidgetUpdaterProvider.overrideWithValue(widgets),
+          preferencesRepositoryProvider.overrideWithValue(prefs),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final backup = PlannerBackup(
+        exportedAt: DateTime(2026, 12, 1),
+        subjects: const [],
+        folders: const [
+          OrganizationItem(
+            id: 1,
+            name: 'Unrelated Backup Folder',
+            kind: OrganizationKind.folder,
+          ),
+        ],
+        labels: const [],
+        tasks: const [],
+        schedules: const [],
+      );
+
+      // 1. Normal Replace restore bumps epoch to 1 and converts bound folder
+      // ID to autoDefault using its live pre-restore name ("Homework").
+      final feedback = await container
+          .read(backupActionsProvider.notifier)
+          .restoreBackup(backup, mode: BackupRestoreMode.replace);
+      expect(feedback.kind, BackupFeedbackKind.success);
+      expect(await db.getBrightspaceReplaceEpoch(), 1);
+      final afterFirst = (await brightspace.readAccount())!;
+      expect(
+        afterFirst.importFolders,
+        const BrightspaceImportFolders(
+          mode: BrightspaceImportFolderMode.byKind,
+          assignments: BrightspaceFolderDestination.autoDefault('Homework'),
+          quizzes: BrightspaceFolderDestination.inbox(),
+          replaceEpoch: 1,
+        ),
+      );
+
+      // 2. Bind folder ID 1 in epoch 1, then simulate a secure-storage write
+      // failure during Replace restore: SQLite restore still succeeds, epoch
+      // advances to 2, and reconcileWithEpoch(2) blocks the stale ID.
+      await brightspace.setImportFolders(
+        const BrightspaceImportFolders(
+          mode: BrightspaceImportFolderMode.byKind,
+          assignments: BrightspaceFolderDestination.folder(
+            id: 1,
+            name: 'Unrelated Backup Folder',
+          ),
+          quizzes: BrightspaceFolderDestination.autoDefault('Quizzes'),
+          replaceEpoch: 1,
+        ),
+        replaceEpoch: 1,
+      );
+      storage.failWrites = true;
+      final secondFeedback = await container
+          .read(backupActionsProvider.notifier)
+          .restoreBackup(backup, mode: BackupRestoreMode.replace);
+      expect(secondFeedback.kind, BackupFeedbackKind.success);
+      expect(await db.getBrightspaceReplaceEpoch(), 2);
+
+      final staleStored = (await brightspace.readAccount())!;
+      expect(staleStored.importFolders.replaceEpoch, 1);
+      final reconciled = staleStored.importFolders.reconcileWithEpoch(2);
+      expect(
+        reconciled.assignments,
+        const BrightspaceFolderDestination.inbox(),
+      );
+      expect(
+        reconciled.quizzes,
+        const BrightspaceFolderDestination.autoDefault('Quizzes'),
+      );
+
+      // 3. When storage recovers and a second Replace restore runs, the
+      // mismatched epoch converts the stale binding straight to Inbox instead
+      // of mapping reused ID 1 to whatever folder currently holds ID 1.
+      storage.failWrites = false;
+      final thirdFeedback = await container
+          .read(backupActionsProvider.notifier)
+          .restoreBackup(backup, mode: BackupRestoreMode.replace);
+      expect(thirdFeedback.kind, BackupFeedbackKind.success);
+      expect(await db.getBrightspaceReplaceEpoch(), 3);
+      final afterThird = (await brightspace.readAccount())!;
+      expect(
+        afterThird.importFolders.assignments,
+        const BrightspaceFolderDestination.inbox(),
+      );
+      expect(afterThird.importFolders.replaceEpoch, 3);
     });
   });
 }

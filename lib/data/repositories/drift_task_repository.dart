@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../domain/models/brightspace_account.dart';
 import '../../domain/models/brightspace_coursework.dart';
 import '../../domain/models/planner_task.dart';
 import '../../domain/models/reminder.dart';
@@ -186,16 +187,31 @@ class DriftTaskRepository implements TaskRepository {
   );
 
   @override
+  Future<int> getBrightspaceReplaceEpoch() =>
+      _database.getBrightspaceReplaceEpoch();
+
+  @override
   Future<BrightspaceCourseworkChanges> syncBrightspaceCoursework(
     String origin,
     List<BrightspaceCourseworkItem> items,
-    DateTime syncedAt,
-  ) {
+    DateTime syncedAt, {
+    BrightspaceImportFolders? importFolders,
+  }) {
     return _database.transaction(() async {
       final subjectRows = await _database.select(_database.subjects).get();
       final subjectsByName = <String, int>{
         for (final row in subjectRows) row.name.trim().toLowerCase(): row.id,
       };
+      final folderRows = await _database.select(_database.folders).get();
+      final foldersById = <int, FolderRecord>{
+        for (final row in folderRows) row.id: row,
+      };
+      final foldersByLowerName = <String, FolderRecord>{
+        for (final row in folderRows) row.name.trim().toLowerCase(): row,
+      };
+      var workingImportFolders = importFolders;
+      var importFoldersChanged = false;
+
       final existingRows =
           await (_database.select(_database.tasks)..where(
                 (task) =>
@@ -220,6 +236,63 @@ class DriftTaskRepository implements TaskRepository {
       var updated = 0;
       var unchanged = 0;
 
+      Future<int?> resolveNewItemFolderId(BrightspaceItemKind kind) async {
+        final routing = workingImportFolders;
+        if (routing == null ||
+            routing.mode == BrightspaceImportFolderMode.inbox) {
+          return null;
+        }
+        final destination = routing.destinationFor(kind);
+        switch (destination.target) {
+          case BrightspaceFolderTargetKind.inbox:
+            return null;
+          case BrightspaceFolderTargetKind.folder:
+            final id = destination.folderId;
+            if (id == null) return null;
+            final live = foldersById[id];
+            if (live == null) {
+              // Folder was deleted by the user — do not recreate it.
+              return null;
+            }
+            if (live.name != destination.folderName) {
+              workingImportFolders = routing.withDestination(
+                kind,
+                BrightspaceFolderDestination.folder(
+                  id: live.id,
+                  name: live.name,
+                ),
+              );
+              importFoldersChanged = true;
+            }
+            return live.id;
+          case BrightspaceFolderTargetKind.autoDefault:
+            final fallbackName = kind == BrightspaceItemKind.quiz
+                ? BrightspaceImportFolders.defaultQuizFolderName
+                : BrightspaceImportFolders.defaultAssignmentFolderName;
+            final rawName = destination.folderName?.trim() ?? '';
+            final desiredName = rawName.isEmpty ? fallbackName : rawName;
+            final lowerName = desiredName.toLowerCase();
+            var match = foldersByLowerName[lowerName];
+            if (match == null) {
+              final newId = await _database
+                  .into(_database.folders)
+                  .insert(FoldersCompanion.insert(name: desiredName));
+              match = FolderRecord(id: newId, name: desiredName);
+              foldersById[newId] = match;
+              foldersByLowerName[lowerName] = match;
+            }
+            workingImportFolders = routing.withDestination(
+              kind,
+              BrightspaceFolderDestination.folder(
+                id: match.id,
+                name: match.name,
+              ),
+            );
+            importFoldersChanged = true;
+            return match.id;
+        }
+      }
+
       for (final item in items) {
         final title = item.title.trim();
         if (title.isEmpty) continue;
@@ -243,6 +316,7 @@ class DriftTaskRepository implements TaskRepository {
         final completedAt = item.completedAt?.toLocal();
         final existing = existingByKey[key];
         if (existing == null) {
+          final targetFolderId = await resolveNewItemFolderId(item.kind);
           await _database
               .into(_database.tasks)
               .insert(
@@ -256,6 +330,7 @@ class DriftTaskRepository implements TaskRepository {
                   updatedAt: syncedAt,
                   completedAt: Value(completedAt),
                   subjectId: Value(courseSubjectId),
+                  folderId: Value(targetFolderId),
                   brightspaceOrigin: Value(origin),
                   brightspaceCourseId: Value(item.courseId),
                   brightspaceItemKind: Value(item.kind),
@@ -310,6 +385,9 @@ class DriftTaskRepository implements TaskRepository {
         updated: updated,
         unchanged: unchanged,
         completedTaskIds: List<int>.unmodifiable(completedTaskIds),
+        resolvedImportFolders: importFoldersChanged
+            ? workingImportFolders
+            : null,
       );
     });
   }

@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/brightspace_account.dart';
 import '../../../../domain/models/brightspace_coursework.dart';
+import '../../../../domain/models/task_organization.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/surface_widgets.dart';
+import '../../organization/view_models/organization_providers.dart';
 import '../../tasks/views/task_format.dart';
 import '../view_models/brightspace_providers.dart';
 
@@ -42,6 +44,10 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
     final account = ref.watch(brightspaceAccountProvider);
     final actions = ref.watch(brightspaceActionsProvider);
     final syncSummary = ref.watch(brightspaceSyncSummaryProvider);
+    final catalog =
+        ref.watch(organizationCatalogProvider).asData?.value ??
+        const OrganizationCatalog([]);
+    final replaceEpochAsync = ref.watch(brightspaceReplaceEpochProvider);
     final busy = actions.isLoading || ref.watch(brightspaceAutoSyncingProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Brightspace')),
@@ -75,7 +81,13 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
                   ),
                   data: (value) => value == null
                       ? _connectForm(busy)
-                      : _connection(value, syncSummary, busy),
+                      : _connection(
+                          value,
+                          syncSummary,
+                          catalog,
+                          replaceEpochAsync.asData?.value,
+                          busy,
+                        ),
                 ),
                 if (actions.hasError) ...[
                   const SizedBox(height: 16),
@@ -158,11 +170,17 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
   Widget _connection(
     BrightspaceAccount account,
     BrightspaceSyncSummary? syncSummary,
+    OrganizationCatalog catalog,
+    int? dbReplaceEpoch,
     bool busy,
   ) {
     final theme = Theme.of(context);
     final tokens = TaskspaceColors.of(context);
     final selectedCount = account.selectedCourseIds.length;
+    final effectiveFolders = dbReplaceEpoch == null
+        ? account.importFolders
+        : account.importFolders.reconcileWithEpoch(dbReplaceEpoch);
+    final folderControlsDisabled = busy || dbReplaceEpoch == null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -376,7 +394,15 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
         ),
         const SizedBox(height: 14),
 
-        // 3. Auto-sync & connection card
+        // 3. Import folders card
+        _importFoldersCard(
+          effectiveFolders,
+          catalog,
+          disabled: folderControlsDisabled,
+        ),
+        const SizedBox(height: 14),
+
+        // 4. Auto-sync & connection card
         TaskspaceCard(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(
@@ -414,6 +440,170 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _importFoldersCard(
+    BrightspaceImportFolders folders,
+    OrganizationCatalog catalog, {
+    required bool disabled,
+  }) {
+    final theme = Theme.of(context);
+    final assignmentsLive =
+        folders.assignments.target == BrightspaceFolderTargetKind.folder &&
+            folders.assignments.folderId != null
+        ? catalog.nameOf(OrganizationKind.folder, folders.assignments.folderId)
+        : null;
+    final quizzesLive =
+        folders.quizzes.target == BrightspaceFolderTargetKind.folder &&
+            folders.quizzes.folderId != null
+        ? catalog.nameOf(OrganizationKind.folder, folders.quizzes.folderId)
+        : null;
+    final isSharedFolder =
+        assignmentsLive != null &&
+        quizzesLive != null &&
+        folders.assignments.folderId == folders.quizzes.folderId;
+
+    return TaskspaceCard(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Import folders', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 12),
+          TaskspaceSegmentedControl<BrightspaceImportFolderMode>(
+            key: const Key('brightspace-import-folders-mode'),
+            selected: folders.mode,
+            options: const [
+              SegmentOption(
+                value: BrightspaceImportFolderMode.byKind,
+                label: 'By type',
+              ),
+              SegmentOption(
+                value: BrightspaceImportFolderMode.inbox,
+                label: 'Inbox',
+              ),
+            ],
+            onChanged: (mode) {
+              if (disabled) return;
+              ref
+                  .read(brightspaceActionsProvider.notifier)
+                  .updateImportFolders(folders.copyWith(mode: mode));
+            },
+          ),
+          if (folders.mode == BrightspaceImportFolderMode.byKind) ...[
+            const SizedBox(height: 8),
+            _folderDestinationTile(
+              tileKey: const Key('brightspace-folder-assignments'),
+              kind: BrightspaceItemKind.assignment,
+              label: 'Assignments',
+              destination: folders.assignments,
+              catalog: catalog,
+              isSharedFolder: isSharedFolder,
+              onTap: disabled
+                  ? null
+                  : () => _openFolderPicker(
+                      BrightspaceItemKind.assignment,
+                      folders,
+                    ),
+            ),
+            const Divider(height: 1),
+            _folderDestinationTile(
+              tileKey: const Key('brightspace-folder-quizzes'),
+              kind: BrightspaceItemKind.quiz,
+              label: 'Quizzes',
+              destination: folders.quizzes,
+              catalog: catalog,
+              isSharedFolder: isSharedFolder,
+              onTap: disabled
+                  ? null
+                  : () => _openFolderPicker(BrightspaceItemKind.quiz, folders),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            'Applies to new imports. Existing tasks stay where you put them.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _folderDestinationTile({
+    required Key tileKey,
+    required BrightspaceItemKind kind,
+    required String label,
+    required BrightspaceFolderDestination destination,
+    required OrganizationCatalog catalog,
+    required bool isSharedFolder,
+    required VoidCallback? onTap,
+  }) {
+    final theme = Theme.of(context);
+    final (subtitle, isWarning) = _describeDestination(
+      kind,
+      destination,
+      catalog,
+      isSharedFolder: isSharedFolder,
+    );
+    return ListTile(
+      key: tileKey,
+      contentPadding: EdgeInsets.zero,
+      title: Text(label),
+      subtitle: Text(
+        subtitle,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: isWarning
+              ? theme.colorScheme.error
+              : theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: onTap,
+    );
+  }
+
+  (String, bool) _describeDestination(
+    BrightspaceItemKind kind,
+    BrightspaceFolderDestination destination,
+    OrganizationCatalog catalog, {
+    required bool isSharedFolder,
+  }) {
+    switch (destination.target) {
+      case BrightspaceFolderTargetKind.inbox:
+        return ('Inbox', false);
+      case BrightspaceFolderTargetKind.autoDefault:
+        final fallback = kind == BrightspaceItemKind.quiz
+            ? BrightspaceImportFolders.defaultQuizFolderName
+            : BrightspaceImportFolders.defaultAssignmentFolderName;
+        final name = destination.folderName?.trim().isNotEmpty == true
+            ? destination.folderName!.trim()
+            : fallback;
+        return ('$name · Created on next sync', false);
+      case BrightspaceFolderTargetKind.folder:
+        final liveName = destination.folderId == null
+            ? null
+            : catalog.nameOf(OrganizationKind.folder, destination.folderId);
+        if (liveName == null) {
+          return ('Folder removed — using Inbox', true);
+        }
+        return (isSharedFolder ? '$liveName · Shared folder' : liveName, false);
+    }
+  }
+
+  Future<void> _openFolderPicker(
+    BrightspaceItemKind kind,
+    BrightspaceImportFolders folders,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      showDragHandle: false,
+      builder: (_) =>
+          _BrightspaceFolderPickerSheet(kind: kind, folders: folders),
     );
   }
 
@@ -459,5 +649,244 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
     if (confirmed == true && mounted) {
       await ref.read(brightspaceActionsProvider.notifier).disconnect();
     }
+  }
+}
+
+class _BrightspaceFolderPickerSheet extends ConsumerStatefulWidget {
+  const _BrightspaceFolderPickerSheet({
+    required this.kind,
+    required this.folders,
+  });
+
+  final BrightspaceItemKind kind;
+  final BrightspaceImportFolders folders;
+
+  @override
+  ConsumerState<_BrightspaceFolderPickerSheet> createState() =>
+      _BrightspaceFolderPickerSheetState();
+}
+
+class _BrightspaceFolderPickerSheetState
+    extends ConsumerState<_BrightspaceFolderPickerSheet> {
+  final _nameController = TextEditingController();
+  bool _creatingNew = false;
+  bool _submitting = false;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _selectDestination(
+    BrightspaceFolderDestination destination,
+  ) async {
+    if (_submitting) return;
+    setState(() {
+      _submitting = true;
+      _errorText = null;
+    });
+    final ok = await ref
+        .read(brightspaceActionsProvider.notifier)
+        .updateImportFolders(
+          widget.folders
+              .copyWith(mode: BrightspaceImportFolderMode.byKind)
+              .withDestination(widget.kind, destination),
+        );
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _submitting = false;
+        _errorText = 'Could not update import folder. Try again.';
+      });
+    }
+  }
+
+  Future<void> _submitNewFolder() async {
+    if (_submitting) return;
+    setState(() {
+      _submitting = true;
+      _errorText = null;
+    });
+    final error = await ref
+        .read(brightspaceActionsProvider.notifier)
+        .createAndSelectImportFolder(widget.kind, _nameController.text);
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _submitting = false;
+        _errorText = error;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final catalog =
+        ref.watch(organizationCatalogProvider).asData?.value ??
+        const OrganizationCatalog([]);
+    final availableFolders = catalog.ofKind(OrganizationKind.folder);
+    final current = widget.folders.destinationFor(widget.kind);
+    final title = widget.kind == BrightspaceItemKind.quiz
+        ? 'Quizzes folder'
+        : 'Assignments folder';
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BottomSheetHeader(title: title),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        key: const Key('brightspace-folder-option-inbox'),
+                        leading: const Icon(Icons.inbox_outlined),
+                        title: const Text('Inbox (no folder)'),
+                        trailing:
+                            current.target == BrightspaceFolderTargetKind.inbox
+                            ? Icon(
+                                Icons.check_rounded,
+                                color: theme.colorScheme.primary,
+                              )
+                            : null,
+                        onTap: _submitting
+                            ? null
+                            : () => _selectDestination(
+                                const BrightspaceFolderDestination.inbox(),
+                              ),
+                      ),
+                      for (final folder in availableFolders)
+                        ListTile(
+                          key: Key('brightspace-folder-option-${folder.id}'),
+                          leading: const Icon(Icons.folder_outlined),
+                          title: Text(folder.name),
+                          trailing:
+                              current.target ==
+                                      BrightspaceFolderTargetKind.folder &&
+                                  current.folderId == folder.id
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  color: theme.colorScheme.primary,
+                                )
+                              : null,
+                          onTap: _submitting
+                              ? null
+                              : () => _selectDestination(
+                                  BrightspaceFolderDestination.folder(
+                                    id: folder.id,
+                                    name: folder.name,
+                                  ),
+                                ),
+                        ),
+                      const Divider(),
+                      if (!_creatingNew)
+                        ListTile(
+                          key: const Key('brightspace-folder-new-button'),
+                          leading: Icon(
+                            Icons.create_new_folder_outlined,
+                            color: theme.colorScheme.primary,
+                          ),
+                          title: Text(
+                            'New folder',
+                            style: TextStyle(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          onTap: _submitting
+                              ? null
+                              : () => setState(() {
+                                  _creatingNew = true;
+                                  _errorText = null;
+                                }),
+                        )
+                      else ...[
+                        const SizedBox(height: 8),
+                        TextField(
+                          key: const Key('brightspace-folder-new-input'),
+                          controller: _nameController,
+                          enabled: !_submitting,
+                          autofocus: true,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _submitNewFolder(),
+                          decoration: InputDecoration(
+                            labelText: 'Folder name',
+                            hintText: 'e.g. Homework',
+                            errorText: _errorText,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            TextButton(
+                              onPressed: _submitting
+                                  ? null
+                                  : () => setState(() {
+                                      _creatingNew = false;
+                                      _errorText = null;
+                                      _nameController.clear();
+                                    }),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              key: const Key('brightspace-folder-new-submit'),
+                              onPressed: _submitting ? null : _submitNewFolder,
+                              child: const Text('Create & select'),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (!_creatingNew && _errorText != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          _errorText!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          'Manage or rename folders in Organization',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
