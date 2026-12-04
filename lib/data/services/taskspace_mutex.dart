@@ -85,6 +85,9 @@ class OsFileTaskspaceMutex implements TaskspaceMutex {
         return _fallback.synchronized(action);
       } on PlatformException {
         return _fallback.synchronized(action);
+      } on Error {
+        // Pure Dart unit tests without WidgetsFlutterBinding initialized.
+        return _fallback.synchronized(action);
       }
     }
 

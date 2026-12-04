@@ -63,15 +63,20 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
       final credentials = await ref
           .read(brightspaceBrowserSessionProvider)
           .readCredentials(origin);
-      final account = await ref
-          .read(brightspaceRepositoryProvider)
-          .connect(origin, credentials);
+      final brightspace = ref.read(brightspaceRepositoryProvider);
+      final account = await brightspace.connect(origin, credentials);
       connected = account;
       await _ensureSelectedCourseSubjects(account);
-      await _configureSchedulerSafely(account);
-      await ref
-          .read(reminderSchedulerProvider)
-          .cancelBrightspaceReconnectNotification();
+      await brightspace.mutex.synchronized(() async {
+        final current = await brightspace.readAccount();
+        if (current != null &&
+            current.connectionToken == account.connectionToken) {
+          await _configureSchedulerSafely(current);
+          await ref
+              .read(reminderSchedulerProvider)
+              .cancelBrightspaceReconnectNotification();
+        }
+      });
     });
     final account = connected;
     if (ok &&
@@ -135,6 +140,7 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
         tasks: ref.read(taskRepositoryProvider),
         reminders: ref.read(reminderSchedulerProvider),
         organization: ref.read(organizationRepositoryProvider),
+        syncScheduler: ref.read(brightspaceSyncSchedulerProvider),
       );
       summary = outcome.summary;
       if (ref.mounted && summary != null) {
@@ -189,6 +195,12 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
         tasks: ref.read(taskRepositoryProvider),
         reminders: ref.read(reminderSchedulerProvider),
         organization: ref.read(organizationRepositoryProvider),
+        syncScheduler: ref.read(brightspaceSyncSchedulerProvider),
+        shouldNotifyReconnect: () async {
+          if (!ref.mounted) return false;
+          final prefs = await ref.read(preferencesRepositoryProvider).load();
+          return ref.mounted && prefs.reconnectNotificationsEnabled;
+        },
         requireAutoSyncEnabled: true,
         minInterval: force ? null : autoSyncInterval,
       );
@@ -203,19 +215,8 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
       }
       return outcome.summary;
     } on BrightspaceException catch (error) {
-      if (error.kind == BrightspaceFailure.expired) {
-        await _cancelSchedulerSafely();
-        if (ref.mounted) {
-          final prefs = await ref.read(preferencesRepositoryProvider).load();
-          if (ref.mounted && prefs.reconnectNotificationsEnabled) {
-            await ref
-                .read(reminderSchedulerProvider)
-                .showBrightspaceReconnectNotification();
-          }
-          if (ref.mounted) {
-            ref.invalidate(brightspaceAccountProvider);
-          }
-        }
+      if (error.kind == BrightspaceFailure.expired && ref.mounted) {
+        ref.invalidate(brightspaceAccountProvider);
       }
       return null;
     } catch (_) {
