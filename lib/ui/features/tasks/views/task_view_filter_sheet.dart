@@ -100,6 +100,33 @@ class TaskViewOptions {
     priority: clearPriority ? null : (priority ?? this.priority),
     tagId: clearTag ? null : (tagId ?? this.tagId),
   );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TaskViewOptions &&
+          groupBy == other.groupBy &&
+          sortBy == other.sortBy &&
+          ascending == other.ascending &&
+          subjectId == other.subjectId &&
+          folderId == other.folderId &&
+          inboxOnly == other.inboxOnly &&
+          dateFilter == other.dateFilter &&
+          priority == other.priority &&
+          tagId == other.tagId;
+
+  @override
+  int get hashCode => Object.hash(
+    groupBy,
+    sortBy,
+    ascending,
+    subjectId,
+    folderId,
+    inboxOnly,
+    dateFilter,
+    priority,
+    tagId,
+  );
 }
 
 Future<TaskViewOptions?> showTaskViewFilterSheet(

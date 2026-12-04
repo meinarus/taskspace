@@ -321,7 +321,7 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
       title: kind.heading,
       current: current ?? -1,
       emptyMessage: items.isEmpty
-          ? 'No ${kind.heading.toLowerCase()} yet. Add them in Settings → Organization.'
+          ? 'No ${kind.heading.toLowerCase()} yet. Add them in Tasks → Organize.'
           : null,
       options: items.isEmpty
           ? const []
@@ -376,7 +376,7 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
                       child: Text(
-                        'No tags yet. Add them in Settings → Organization.',
+                        'No tags yet. Add them in Tasks → Organize.',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,

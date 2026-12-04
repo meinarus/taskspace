@@ -132,8 +132,10 @@ class TaskListTile extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      PriorityPill(priority: task.priority),
+                      if (task.priority == TaskPriority.high) ...[
+                        const SizedBox(width: 8),
+                        PriorityPill(priority: task.priority),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -203,12 +205,16 @@ class TaskListTile extends ConsumerWidget {
                           foregroundColor: tokens.mediumPriorityFg,
                         ),
                       if (task.isBrightspaceImported)
-                        StatusPill(
-                          label:
+                        Tooltip(
+                          message:
                               'Brightspace · ${task.brightspaceItemKind!.label}',
-                          icon: Icons.school_outlined,
-                          backgroundColor: tokens.subtleSurface,
-                          foregroundColor: theme.colorScheme.onSurfaceVariant,
+                          child: Icon(
+                            Icons.school_outlined,
+                            size: 13,
+                            color: theme.colorScheme.onSurfaceVariant,
+                            semanticLabel:
+                                'Brightspace · ${task.brightspaceItemKind!.label}',
+                          ),
                         ),
                       if (task.repeat case final repeat?)
                         Row(
