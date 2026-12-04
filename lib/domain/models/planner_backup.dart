@@ -133,11 +133,17 @@ class BackupRestoreResult {
     required this.taskCount,
     required this.scheduleCount,
     required this.groupCount,
+    this.preRestoreEpoch,
+    this.liveFolderNames = const {},
+    this.newReplaceEpoch,
   });
 
   final int taskCount;
   final int scheduleCount;
   final int groupCount;
+  final int? preRestoreEpoch;
+  final Map<int, String> liveFolderNames;
+  final int? newReplaceEpoch;
 }
 
 class PlannerBackup {

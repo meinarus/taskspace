@@ -17,6 +17,7 @@ abstract class TaskRepository {
 
   /// Returns the next occurrence's ID if completing the task creates one.
   Future<int?> setCompleted(int id, bool completed);
+  Future<int> getBrightspaceReplaceEpoch();
   Future<BrightspaceCourseworkChanges> syncBrightspaceCoursework(
     String origin,
     List<BrightspaceCourseworkItem> items,

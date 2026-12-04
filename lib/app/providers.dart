@@ -20,6 +20,7 @@ import '../data/services/brightspace_storage.dart';
 import '../data/services/brightspace_sync_scheduler.dart';
 import '../data/services/home_widget_updater.dart';
 import '../data/services/reminder_scheduler.dart';
+import '../data/services/taskspace_mutex.dart';
 
 final databaseProvider = Provider<AppDatabase>((ref) {
   final database = AppDatabase(openDatabase());
@@ -39,10 +40,18 @@ final scheduleRepositoryProvider = Provider<ScheduleRepository>((ref) {
   return DriftScheduleRepository(ref.watch(databaseProvider));
 });
 
+final brightspaceMutexProvider = Provider<TaskspaceMutex>(
+  (ref) => sharedBrightspaceMutex,
+);
+
 final brightspaceRepositoryProvider = Provider<BrightspaceRepository>((ref) {
   final api = BrightspaceApi();
   ref.onDispose(api.close);
-  return BrightspaceRepository(api: api, storage: SecureBrightspaceStorage());
+  return BrightspaceRepository(
+    api: api,
+    storage: SecureBrightspaceStorage(),
+    mutex: ref.watch(brightspaceMutexProvider),
+  );
 });
 
 final brightspaceBrowserSessionProvider = Provider<BrightspaceBrowserSession>(

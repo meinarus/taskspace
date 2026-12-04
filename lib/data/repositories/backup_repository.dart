@@ -133,6 +133,12 @@ class DriftBackupRepository implements BackupRepository {
 
   Future<BackupRestoreResult> _replaceBackup(PlannerBackup backup) {
     return _database.transaction(() async {
+      final preRestoreEpoch = await _database.getBrightspaceReplaceEpoch();
+      final existingFolders = await _database.select(_database.folders).get();
+      final liveFolderNames = <int, String>{
+        for (final row in existingFolders) row.id: row.name,
+      };
+
       await _database.delete(_database.taskLabels).go();
       await _database.delete(_database.classSchedules).go();
       await _database.delete(_database.tasks).go();
@@ -226,10 +232,16 @@ class DriftBackupRepository implements BackupRepository {
         });
       }
 
+      final newReplaceEpoch = await _database
+          .incrementBrightspaceReplaceEpoch();
+
       return BackupRestoreResult(
         taskCount: backup.tasks.length,
         scheduleCount: backup.schedules.length,
         groupCount: backup.groupCount,
+        preRestoreEpoch: preRestoreEpoch,
+        liveFolderNames: Map<int, String>.unmodifiable(liveFolderNames),
+        newReplaceEpoch: newReplaceEpoch,
       );
     });
   }

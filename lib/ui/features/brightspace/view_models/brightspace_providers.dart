@@ -15,6 +15,10 @@ final brightspaceAccountProvider =
       return ref.watch(brightspaceRepositoryProvider).readAccount();
     });
 
+final brightspaceReplaceEpochProvider = FutureProvider.autoDispose<int>((ref) {
+  return ref.watch(taskRepositoryProvider).getBrightspaceReplaceEpoch();
+});
+
 final brightspaceSyncSummaryProvider =
     NotifierProvider<BrightspaceSyncSummaryNotifier, BrightspaceSyncSummary?>(
       BrightspaceSyncSummaryNotifier.new,

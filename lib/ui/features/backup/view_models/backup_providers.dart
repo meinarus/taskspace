@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../domain/models/planner_backup.dart';
+import '../../brightspace/view_models/brightspace_providers.dart';
 import '../../schedule/view_models/schedule_providers.dart';
 import '../../settings/view_models/settings_providers.dart';
 import '../../tasks/view_models/task_providers.dart';
@@ -136,9 +137,31 @@ class BackupActions extends Notifier<AsyncValue<void>> {
           ref.read(schedulesProvider).asData?.value ??
           await ref.read(scheduleRepositoryProvider).watchSchedules().first;
 
-      final result = await ref
-          .read(backupRepositoryProvider)
-          .restoreBackup(backup, mode: mode);
+      final brightspace = ref.read(brightspaceRepositoryProvider);
+      Future<BackupRestoreResult> runRestore() async {
+        final restoreResult = await ref
+            .read(backupRepositoryProvider)
+            .restoreBackup(backup, mode: mode);
+        if (mode == BackupRestoreMode.replace &&
+            restoreResult.preRestoreEpoch != null &&
+            restoreResult.newReplaceEpoch != null) {
+          try {
+            await brightspace.resetBoundImportFolderIdsForReplace(
+              preRestoreEpoch: restoreResult.preRestoreEpoch!,
+              liveFolderNames: restoreResult.liveFolderNames,
+              newReplaceEpoch: restoreResult.newReplaceEpoch!,
+            );
+          } catch (_) {
+            // A secure-storage failure must not mask a committed SQLite
+            // restore; reconcileWithEpoch still guards every read/save/sync.
+          }
+        }
+        return restoreResult;
+      }
+
+      final result = mode == BackupRestoreMode.replace
+          ? await brightspace.mutex.synchronized(runRestore)
+          : await runRestore();
 
       final scheduler = ref.read(reminderSchedulerProvider);
       if (mode == BackupRestoreMode.replace) {
@@ -181,6 +204,10 @@ class BackupActions extends Notifier<AsyncValue<void>> {
       if (ref.mounted) {
         ref.invalidate(taskProvider);
         ref.invalidate(scheduleProvider);
+        if (mode == BackupRestoreMode.replace) {
+          ref.invalidate(brightspaceAccountProvider);
+          ref.invalidate(brightspaceReplaceEpochProvider);
+        }
         state = const AsyncData(null);
       }
 
