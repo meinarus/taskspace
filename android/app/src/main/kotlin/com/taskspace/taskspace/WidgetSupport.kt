@@ -1,8 +1,12 @@
 package com.taskspace.taskspace
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.text.format.DateFormat
 import android.view.View
 import android.widget.RemoteViews
@@ -10,11 +14,14 @@ import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import java.util.Calendar
 import java.util.Locale
 
-internal data class WidgetRowIds(
-    val containerId: Int,
-    val titleId: Int,
-    val metaId: Int,
-    val badgeId: Int,
+internal data class WidgetRowData(
+    val title: String,
+    val meta: String,
+    val metaColor: Int,
+    val highlighted: Boolean = false,
+    val badgeText: String? = null,
+    val badgeBackgroundRes: Int = R.drawable.widget_badge_soft,
+    val badgeTextColor: Int? = null,
 )
 
 internal object WidgetSupport {
@@ -25,41 +32,94 @@ internal object WidgetSupport {
             Uri.parse("taskspace://widget/$routeSegment"),
         )
 
-    fun bindRow(
-        views: RemoteViews,
-        ids: WidgetRowIds,
-        title: String,
-        meta: String,
-        metaColor: Int,
-        highlighted: Boolean = false,
-        badgeText: String? = null,
-        badgeBackgroundRes: Int = R.drawable.widget_badge_soft,
-        badgeTextColor: Int? = null,
-    ) {
-        views.setViewVisibility(ids.containerId, View.VISIBLE)
-        views.setInt(
-            ids.containerId,
-            "setBackgroundResource",
-            if (highlighted) R.drawable.widget_row_highlight_background else R.drawable.widget_row_background,
-        )
-        views.setTextViewText(ids.titleId, title)
-        views.setTextViewText(ids.metaId, meta)
-        views.setTextColor(ids.metaId, metaColor)
-        if (badgeText != null) {
-            views.setViewVisibility(ids.badgeId, View.VISIBLE)
-            views.setTextViewText(ids.badgeId, badgeText)
-            views.setInt(ids.badgeId, "setBackgroundResource", badgeBackgroundRes)
-            if (badgeTextColor != null) {
-                views.setTextColor(ids.badgeId, badgeTextColor)
-            }
-        } else {
-            views.setViewVisibility(ids.badgeId, View.GONE)
+    private fun launchListTemplateIntent(context: Context, routeSegment: String): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = HomeWidgetLaunchIntent.HOME_WIDGET_LAUNCH_ACTION
+            data = Uri.parse("taskspace://widget/$routeSegment")
         }
+        val requestCode = when (routeSegment) {
+            "tasks" -> 1001
+            "schedule" -> 1002
+            else -> 1000
+        }
+        var flags = PendingIntent.FLAG_UPDATE_CURRENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            flags = flags or PendingIntent.FLAG_MUTABLE
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return PendingIntent.getActivity(context, requestCode, intent, flags)
+        }
+        val options = ActivityOptions.makeBasic()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            options.setPendingIntentCreatorBackgroundActivityStartMode(
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            options.pendingIntentBackgroundActivityStartMode =
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+        }
+        return PendingIntent.getActivity(context, requestCode, intent, flags, options.toBundle())
     }
 
-    fun hideRemainingRows(views: RemoteViews, rows: List<WidgetRowIds>, fromIndex: Int) {
-        for (i in fromIndex until rows.size) {
-            views.setViewVisibility(rows[i].containerId, View.GONE)
+    fun buildRowRemoteViews(context: Context, row: WidgetRowData): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_list_row)
+        views.setInt(
+            R.id.widget_row_root,
+            "setBackgroundResource",
+            if (row.highlighted) R.drawable.widget_row_highlight_background else R.drawable.widget_row_background,
+        )
+        views.setTextViewText(R.id.widget_row_title, row.title)
+        views.setTextViewText(R.id.widget_row_meta, row.meta)
+        views.setTextColor(R.id.widget_row_meta, row.metaColor)
+        if (row.badgeText != null) {
+            views.setViewVisibility(R.id.widget_row_badge, View.VISIBLE)
+            views.setTextViewText(R.id.widget_row_badge, row.badgeText)
+            views.setInt(R.id.widget_row_badge, "setBackgroundResource", row.badgeBackgroundRes)
+            if (row.badgeTextColor != null) {
+                views.setTextColor(R.id.widget_row_badge, row.badgeTextColor)
+            }
+        } else {
+            views.setViewVisibility(R.id.widget_row_badge, View.GONE)
+        }
+        views.setOnClickFillInIntent(R.id.widget_row_root, Intent())
+        return views
+    }
+
+    fun updateListWidget(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        views: RemoteViews,
+        listViewId: Int,
+        emptyViewId: Int,
+        widgetKind: String,
+        routeSegment: String,
+        rows: List<WidgetRowData>,
+    ) {
+        views.setEmptyView(listViewId, emptyViewId)
+        views.setPendingIntentTemplate(listViewId, launchListTemplateIntent(context, routeSegment))
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val builder = RemoteViews.RemoteCollectionItems.Builder()
+                .setHasStableIds(true)
+                .setViewTypeCount(1)
+            for ((index, row) in rows.withIndex()) {
+                builder.addItem(index.toLong(), buildRowRemoteViews(context, row))
+            }
+            views.setRemoteAdapter(listViewId, builder.build())
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        } else {
+            val serviceIntent = Intent(context, WidgetRemoteViewsService::class.java).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                putExtra(WidgetRemoteViewsService.EXTRA_WIDGET_KIND, widgetKind)
+                data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+            }
+            @Suppress("DEPRECATION")
+            views.setRemoteAdapter(listViewId, serviceIntent)
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+            @Suppress("DEPRECATION")
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, listViewId)
         }
     }
 

@@ -46,7 +46,7 @@ class TasksWidgetSnapshot {
     List<PlannerTask> tasks, {
     required DateTime now,
     OrganizationCatalog? catalog,
-    int maxItems = 12,
+    int maxItems = 30,
   }) {
     final active = tasks.where((task) => !task.isCompleted).toList()
       ..sort((a, b) {
