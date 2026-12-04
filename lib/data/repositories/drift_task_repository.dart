@@ -49,9 +49,10 @@ class DriftTaskRepository implements TaskRepository {
     if (draft.repeat != null && draft.dueAt == null) {
       throw ArgumentError('A repeating task needs a deadline.');
     }
-    final reminderMinutes = draft.dueAt == null
-        ? null
-        : draft.reminderMinutesBefore;
+    final reminderMinutes = normalizeTaskReminderForDeadline(
+      draft.dueAt,
+      draft.reminderMinutesBefore,
+    );
     final now = DateTime.now();
     return _database.transaction(() async {
       final id = await _database
@@ -83,9 +84,10 @@ class DriftTaskRepository implements TaskRepository {
     if (error != null) throw ArgumentError(error);
     final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
     if (reminderError != null) throw ArgumentError(reminderError);
-    final reminderMinutes = draft.dueAt == null
-        ? null
-        : draft.reminderMinutesBefore;
+    final reminderMinutes = normalizeTaskReminderForDeadline(
+      draft.dueAt,
+      draft.reminderMinutesBefore,
+    );
     await _database.transaction(() async {
       final previous = await getTask(id);
       if (previous == null) throw StateError('Task no longer exists.');

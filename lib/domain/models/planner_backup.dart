@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'brightspace_coursework.dart';
 import 'class_schedule.dart';
 import 'planner_task.dart';
+import 'reminder.dart';
 import 'task_organization.dart';
 
 class PlannerBackupException implements Exception {
@@ -161,7 +162,7 @@ class PlannerBackup {
        schedules = List.unmodifiable(schedules);
 
   static const formatId = 'taskspace.backup';
-  static const currentVersion = 2;
+  static const currentVersion = 3;
 
   final DateTime exportedAt;
   final List<OrganizationItem> subjects;
@@ -266,7 +267,7 @@ class PlannerBackup {
       );
     }
     final version = decoded['version'];
-    if (version is! int || (version != 1 && version != currentVersion)) {
+    if (version is! int || version < 1 || version > currentVersion) {
       throw const PlannerBackupException(
         'This Taskspace backup version is not supported.',
       );
@@ -293,6 +294,7 @@ class PlannerBackup {
     );
     final schedules = _parseSchedules(
       decoded['schedules'],
+      version: version,
       subjectIds: subjectIds,
     );
 
@@ -431,7 +433,7 @@ class PlannerBackup {
         entry['reminderMinutesBefore'],
         'reminderMinutesBefore',
       );
-      if (reminderMinutesBefore != null && reminderMinutesBefore < 0) {
+      if (validateReminderMinutes(reminderMinutesBefore) != null) {
         throw const PlannerBackupException(
           'Backup contains an invalid task reminder offset.',
         );
@@ -501,6 +503,12 @@ class PlannerBackup {
         );
       }
 
+      final normalizedTaskReminder = version <= 2
+          ? (dueAt == null
+                ? null
+                : (reminderMinutesBefore ?? reminderMutedSentinel))
+          : normalizeTaskReminderForDeadline(dueAt, reminderMinutesBefore);
+
       tasks.add(
         BackupTaskRecord(
           id: id,
@@ -516,7 +524,7 @@ class PlannerBackup {
           subjectId: subjectId,
           folderId: folderId,
           labelIds: List.unmodifiable(labelIds),
-          reminderMinutesBefore: dueAt == null ? null : reminderMinutesBefore,
+          reminderMinutesBefore: normalizedTaskReminder,
           repeat: repeat,
           repeatDay: repeatDay,
           brightspaceOrigin: origin,
@@ -533,6 +541,7 @@ class PlannerBackup {
 
   static List<BackupScheduleRecord> _parseSchedules(
     Object? raw, {
+    required int version,
     required Set<int> subjectIds,
   }) {
     if (raw is! List) {
@@ -578,11 +587,14 @@ class PlannerBackup {
         entry['reminderMinutesBefore'],
         'reminderMinutesBefore',
       );
-      if (reminderMinutesBefore != null && reminderMinutesBefore < 0) {
+      if (validateReminderMinutes(reminderMinutesBefore) != null) {
         throw const PlannerBackupException(
           'Backup contains an invalid schedule reminder offset.',
         );
       }
+      final normalizedScheduleReminder = version <= 2
+          ? (reminderMinutesBefore ?? reminderMutedSentinel)
+          : reminderMinutesBefore;
       final createdAt = _requireDate(entry['createdAt'], 'createdAt');
       final updatedAt = _requireDate(entry['updatedAt'], 'updatedAt');
 
@@ -594,7 +606,7 @@ class PlannerBackup {
           startMinutes: startMinutes,
           endMinutes: endMinutes,
           location: location,
-          reminderMinutesBefore: reminderMinutesBefore,
+          reminderMinutesBefore: normalizedScheduleReminder,
           createdAt: createdAt,
           updatedAt: updatedAt,
         ),

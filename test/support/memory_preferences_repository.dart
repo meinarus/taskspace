@@ -14,7 +14,7 @@ class MemoryPreferencesRepository implements PreferencesRepository {
   AppPreferences get current => _current;
 
   @override
-  Future<AppPreferences> load() async => _current;
+  Future<AppPreferences> load({bool forceRefresh = false}) async => _current;
 
   @override
   Stream<AppPreferences> watch() => Stream.multi((controller) {

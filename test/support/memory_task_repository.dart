@@ -318,9 +318,10 @@ class MemoryTaskRepository implements TaskRepository {
       subjectId: draft.subjectId,
       folderId: draft.folderId,
       labelIds: List.unmodifiable(draft.labelIds),
-      reminderMinutesBefore: draft.dueAt == null
-          ? null
-          : draft.reminderMinutesBefore,
+      reminderMinutesBefore: normalizeTaskReminderForDeadline(
+        draft.dueAt,
+        draft.reminderMinutesBefore,
+      ),
       repeat: draft.repeat,
       repeatDay:
           repeatDay ??
