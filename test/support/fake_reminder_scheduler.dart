@@ -10,6 +10,24 @@ class FakeReminderScheduler implements ReminderScheduler {
   int reconnectNotificationsShown = 0;
   int reconnectNotificationsCancelled = 0;
   int resyncCount = 0;
+  int permissionRequests = 0;
+  int openNotificationSettingsCount = 0;
+  bool notificationsEnabled = true;
+  bool? permissionRequestResult = true;
+
+  @override
+  Future<bool?> requestPermission() async {
+    permissionRequests++;
+    return permissionRequestResult;
+  }
+
+  @override
+  Future<bool> areNotificationsEnabled() async => notificationsEnabled;
+
+  @override
+  Future<void> openNotificationSettings() async {
+    openNotificationSettingsCount++;
+  }
 
   @override
   Future<void> syncTaskReminder(PlannerTask task) async {

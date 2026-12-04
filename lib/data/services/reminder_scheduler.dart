@@ -9,6 +9,9 @@ import '../../domain/models/planner_task.dart';
 import '../../domain/models/reminder.dart';
 
 abstract class ReminderScheduler {
+  Future<bool?> requestPermission();
+  Future<bool> areNotificationsEnabled();
+  Future<void> openNotificationSettings();
   Future<void> syncTaskReminder(PlannerTask task);
   Future<void> cancelTaskReminder(int taskId);
   Future<void> syncScheduleReminder(ClassScheduleEntry entry);
@@ -77,7 +80,6 @@ class LocalReminderScheduler implements ReminderScheduler {
   final FlutterLocalNotificationsPlugin _plugin;
   final DateTime Function() _clock;
   bool _initialized = false;
-  bool _permissionRequested = false;
   late tz.Location _location;
 
   static bool get _isSupportedPlatform {
@@ -140,16 +142,54 @@ class LocalReminderScheduler implements ReminderScheduler {
     return tz.UTC;
   }
 
-  Future<AndroidScheduleMode> _androidScheduleMode() async {
-    final android = _plugin
-        .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin
-        >();
-    if (android == null) return AndroidScheduleMode.inexactAllowWhileIdle;
-    if (!_permissionRequested) {
-      _permissionRequested = true;
-      await android.requestNotificationsPermission();
+  AndroidFlutterLocalNotificationsPlugin? get _androidPlugin => _plugin
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
+
+  @override
+  Future<bool?> requestPermission() async {
+    if (!_isSupportedPlatform) return null;
+    final android = _androidPlugin;
+    if (android == null) return null;
+    try {
+      return await android.requestNotificationsPermission();
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } on Error {
+      return null;
     }
+  }
+
+  @override
+  Future<bool> areNotificationsEnabled() async {
+    if (!_isSupportedPlatform) return true;
+    final android = _androidPlugin;
+    if (android == null) return true;
+    try {
+      return (await android.areNotificationsEnabled()) ?? true;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return true;
+    } on Error {
+      return true;
+    }
+  }
+
+  @override
+  Future<void> openNotificationSettings() async {
+    if (!_isSupportedPlatform) return;
+    final android = _androidPlugin;
+    if (android == null) return;
+    await _runPlugin(android.openAppNotificationSettings);
+  }
+
+  Future<AndroidScheduleMode> _androidScheduleMode() async {
+    final android = _androidPlugin;
+    if (android == null) return AndroidScheduleMode.inexactAllowWhileIdle;
     final exactAllowed = await android.canScheduleExactNotifications();
     return exactAllowed == true
         ? AndroidScheduleMode.exactAllowWhileIdle

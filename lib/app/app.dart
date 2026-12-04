@@ -29,6 +29,10 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_requestNotificationPermissionOnLaunch());
+    });
     Future.microtask(() async {
       if (!mounted) return;
       unawaited(
@@ -40,6 +44,13 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
       final initialUri = await updater.initiallyLaunchedUri();
       if (mounted) _handleWidgetUri(initialUri);
     });
+  }
+
+  Future<void> _requestNotificationPermissionOnLaunch() async {
+    await ref.read(reminderSchedulerProvider).requestPermission();
+    if (mounted) {
+      ref.invalidate(notificationsPermissionAllowedProvider);
+    }
   }
 
   @override
@@ -63,6 +74,7 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
       ref.invalidate(taskProvider);
       ref.invalidate(organizationCatalogProvider);
       ref.invalidate(brightspaceAccountProvider);
+      ref.invalidate(notificationsPermissionAllowedProvider);
       unawaited(ref.read(brightspaceActionsProvider.notifier).autoSync());
     }
   }

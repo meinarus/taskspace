@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../app/providers.dart';
 import '../../../../domain/models/app_preferences.dart';
 import '../../../../domain/models/brightspace_account.dart';
 import '../../../../domain/models/brightspace_coursework.dart';
@@ -159,6 +160,55 @@ class SettingsScreen extends ConsumerWidget {
     return 'Not synced yet';
   }
 
+  Widget _buildBrightspacePrimaryAction(
+    BuildContext context,
+    WidgetRef ref, {
+    required BrightspaceAccount account,
+    required bool busy,
+  }) {
+    if (account.needsReconnect) {
+      return FilledButton.icon(
+        onPressed: busy
+            ? null
+            : () => context.push('/brightspace/login', extra: account.origin),
+        icon: const Icon(Icons.login_rounded, size: 18),
+        label: const Text(
+          'Reconnect',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+    }
+    if (account.selectedCourseIds.isEmpty) {
+      return FilledButton.icon(
+        onPressed: busy ? null : () => context.push('/brightspace/courses'),
+        icon: const Icon(Icons.checklist_rounded, size: 18),
+        label: const Text(
+          'Choose courses',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+    }
+    return FilledButton.icon(
+      onPressed: busy
+          ? null
+          : () =>
+                ref.read(brightspaceActionsProvider.notifier).syncCoursework(),
+      icon: busy
+          ? const SizedBox.square(
+              dimension: 15,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.sync_rounded, size: 18),
+      label: Text(
+        busy ? 'Syncing…' : 'Sync now',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+
   void _showFeedback(BuildContext context, BackupFeedback? feedback) {
     if (feedback == null || !context.mounted) return;
     ScaffoldMessenger.of(context)
@@ -191,6 +241,14 @@ class SettingsScreen extends ConsumerWidget {
     final subjectCount = catalog.ofKind(OrganizationKind.subject).length;
     final folderCount = catalog.ofKind(OrganizationKind.folder).length;
     final tagCount = catalog.ofKind(OrganizationKind.label).length;
+    final notificationsAllowed =
+        ref.watch(notificationsPermissionAllowedProvider).asData?.value ?? true;
+    final anyNotificationToggleEnabled =
+        prefs.taskRemindersEnabled ||
+        prefs.classRemindersEnabled ||
+        (brightspaceAccount != null && prefs.reconnectNotificationsEnabled);
+    final showNotificationsBlockedBanner =
+        !notificationsAllowed && anyNotificationToggleEnabled;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
@@ -228,12 +286,6 @@ class SettingsScreen extends ConsumerWidget {
                               style: theme.textTheme.titleMedium,
                             ),
                           ),
-                          if (brightspaceAccount != null)
-                            IconButton(
-                              tooltip: 'Manage Brightspace',
-                              icon: const Icon(Icons.chevron_right),
-                              onPressed: () => context.push('/brightspace'),
-                            ),
                         ],
                       ),
                       const SizedBox(height: 12),
@@ -333,25 +385,11 @@ class SettingsScreen extends ConsumerWidget {
                         )
                       else
                         ResponsiveActionRow(
-                          first: FilledButton.icon(
-                            onPressed: brightspaceBusy
-                                ? null
-                                : () => ref
-                                      .read(brightspaceActionsProvider.notifier)
-                                      .syncCoursework(),
-                            icon: brightspaceBusy
-                                ? const SizedBox.square(
-                                    dimension: 15,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.sync_rounded, size: 18),
-                            label: Text(
-                              brightspaceBusy ? 'Syncing…' : 'Sync now',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          first: _buildBrightspacePrimaryAction(
+                            context,
+                            ref,
+                            account: brightspaceAccount,
+                            busy: brightspaceBusy,
                           ),
                           second: OutlinedButton(
                             onPressed: () => context.push('/brightspace'),
@@ -413,34 +451,30 @@ class SettingsScreen extends ConsumerWidget {
                           style: theme.textTheme.titleMedium,
                         ),
                       ),
-                      _SettingsLinkRow(
-                        icon: Icons.book_outlined,
-                        title: 'Subjects',
-                        count: subjectCount,
-                        onTap: () => context.push(
-                          '/organization',
-                          extra: OrganizationKind.subject,
+                      ListTile(
+                        leading: Icon(
+                          Icons.folder_copy_outlined,
+                          size: 20,
+                          color: theme.colorScheme.primary,
                         ),
-                      ),
-                      const Divider(indent: 52, endIndent: 16),
-                      _SettingsLinkRow(
-                        icon: Icons.folder_outlined,
-                        title: 'Folders',
-                        count: folderCount,
-                        onTap: () => context.push(
-                          '/organization',
-                          extra: OrganizationKind.folder,
+                        title: Text(
+                          'Subjects, folders & tags',
+                          style: theme.textTheme.bodyLarge,
                         ),
-                      ),
-                      const Divider(indent: 52, endIndent: 16),
-                      _SettingsLinkRow(
-                        icon: Icons.sell_outlined,
-                        title: 'Tags',
-                        count: tagCount,
-                        onTap: () => context.push(
-                          '/organization',
-                          extra: OrganizationKind.label,
+                        subtitle: Text(
+                          '$subjectCount ${subjectCount == 1 ? 'subject' : 'subjects'} · '
+                          '$folderCount ${folderCount == 1 ? 'folder' : 'folders'} · '
+                          '$tagCount ${tagCount == 1 ? 'tag' : 'tags'}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
+                        trailing: Icon(
+                          Icons.chevron_right,
+                          size: 20,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        onTap: () => context.push('/organization'),
                       ),
                       const Divider(indent: 52, endIndent: 16),
                       _SettingsLinkRow(
@@ -468,6 +502,64 @@ class SettingsScreen extends ConsumerWidget {
                           style: theme.textTheme.titleMedium,
                         ),
                       ),
+                      if (showNotificationsBlockedBanner) ...[
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: tokens.highPriorityBg,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      Icons.notifications_off_outlined,
+                                      size: 18,
+                                      color: tokens.highPriorityFg,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Notifications are off in Android settings. Allow notifications for Taskspace to receive reminders.',
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: tokens.highPriorityFg,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: tokens.highPriorityFg,
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: () async {
+                                      await ref
+                                          .read(reminderSchedulerProvider)
+                                          .openNotificationSettings();
+                                      if (context.mounted) {
+                                        ref.invalidate(
+                                          notificationsPermissionAllowedProvider,
+                                        );
+                                      }
+                                    },
+                                    child: const Text('Open settings'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                       SwitchListTile(
                         title: const Text('Task reminders'),
                         value: prefs.taskRemindersEnabled,
@@ -479,16 +571,18 @@ class SettingsScreen extends ConsumerWidget {
                         value: prefs.classRemindersEnabled,
                         onChanged: settingsActions.setClassRemindersEnabled,
                       ),
-                      const Divider(indent: 16, endIndent: 16),
-                      SwitchListTile(
-                        title: const Text('Reconnect alerts'),
-                        subtitle: const Text(
-                          'When Brightspace session expires',
+                      if (brightspaceAccount != null) ...[
+                        const Divider(indent: 16, endIndent: 16),
+                        SwitchListTile(
+                          title: const Text('Reconnect alerts'),
+                          subtitle: const Text(
+                            'When Brightspace session expires',
+                          ),
+                          value: prefs.reconnectNotificationsEnabled,
+                          onChanged:
+                              settingsActions.setReconnectNotificationsEnabled,
                         ),
-                        value: prefs.reconnectNotificationsEnabled,
-                        onChanged:
-                            settingsActions.setReconnectNotificationsEnabled,
-                      ),
+                      ],
                     ],
                   ),
                 ),
