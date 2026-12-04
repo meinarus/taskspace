@@ -127,6 +127,104 @@ class BrightspaceActions extends Notifier<AsyncValue<void>> {
     return ok;
   }
 
+  Future<bool> updateImportFolders(BrightspaceImportFolders folders) =>
+      _run(() async {
+        final dbReplaceEpoch = await ref
+            .read(taskRepositoryProvider)
+            .getBrightspaceReplaceEpoch();
+        await ref
+            .read(brightspaceRepositoryProvider)
+            .setImportFolders(folders, replaceEpoch: dbReplaceEpoch);
+      });
+
+  /// Creates (or selects a case-insensitive existing match) a folder for [kind]
+  /// and saves it as the import destination. Returns `null` on success, or a
+  /// user-facing validation/error message.
+  Future<String?> createAndSelectImportFolder(
+    BrightspaceItemKind kind,
+    String name,
+  ) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      return 'Enter a folder name.';
+    }
+    if (state.isLoading) {
+      return 'Another Brightspace action is already in progress.';
+    }
+    state = const AsyncLoading();
+    try {
+      final orgRepo = ref.read(organizationRepositoryProvider);
+      final catalog = await orgRepo.getCatalog();
+      OrganizationItem? existing;
+      final normalized = trimmed.toLowerCase();
+      for (final folder in catalog.ofKind(OrganizationKind.folder)) {
+        if (folder.name.trim().toLowerCase() == normalized) {
+          existing = folder;
+          break;
+        }
+      }
+
+      final int folderId;
+      final String folderName;
+      if (existing != null) {
+        folderId = existing.id;
+        folderName = existing.name;
+      } else {
+        try {
+          folderId = await orgRepo.create(OrganizationKind.folder, trimmed);
+          folderName = trimmed;
+        } on OrganizationException catch (error) {
+          if (ref.mounted) state = const AsyncData(null);
+          return error.message;
+        }
+      }
+
+      final dbReplaceEpoch = await ref
+          .read(taskRepositoryProvider)
+          .getBrightspaceReplaceEpoch();
+      final brightspace = ref.read(brightspaceRepositoryProvider);
+      final account = await brightspace.readAccount();
+      if (account == null) {
+        if (ref.mounted) {
+          ref.invalidate(brightspaceAccountProvider);
+          state = const AsyncData(null);
+        }
+        return const BrightspaceException(BrightspaceFailure.expired).message;
+      }
+      final reconciled = account.importFolders.reconcileWithEpoch(
+        dbReplaceEpoch,
+      );
+      final next = reconciled
+          .copyWith(mode: BrightspaceImportFolderMode.byKind)
+          .withDestination(
+            kind,
+            BrightspaceFolderDestination.folder(id: folderId, name: folderName),
+          );
+      await brightspace.setImportFolders(next, replaceEpoch: dbReplaceEpoch);
+      if (ref.mounted) {
+        ref.invalidate(organizationCatalogProvider);
+        ref.invalidate(brightspaceAccountProvider);
+        state = const AsyncData(null);
+      }
+      return null;
+    } on OrganizationException catch (error) {
+      if (ref.mounted) state = const AsyncData(null);
+      return error.message;
+    } on BrightspaceException catch (error) {
+      if (ref.mounted) {
+        ref.invalidate(brightspaceAccountProvider);
+        state = const AsyncData(null);
+      }
+      return error.message;
+    } catch (_) {
+      if (ref.mounted) {
+        ref.invalidate(brightspaceAccountProvider);
+        state = const AsyncData(null);
+      }
+      return const BrightspaceException(BrightspaceFailure.storage).message;
+    }
+  }
+
   Future<BrightspaceSyncSummary?> syncCoursework() async {
     if (_inFlightAutoSync != null) {
       await _inFlightAutoSync;

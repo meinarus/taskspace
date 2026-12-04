@@ -13,7 +13,7 @@ abstract class TaskspaceMutex {
 }
 
 class InMemoryTaskspaceMutex implements TaskspaceMutex {
-  Future<void> _tail = Future<void>.value();
+  Future<void>? _tail;
   final Object _zoneKey = Object();
 
   @override
@@ -26,10 +26,15 @@ class InMemoryTaskspaceMutex implements TaskspaceMutex {
     _tail = completer.future;
 
     Future<T> run() async {
-      await previous;
+      if (previous != null) {
+        await previous;
+      }
       try {
         return await runZoned(action, zoneValues: {_zoneKey: true});
       } finally {
+        if (identical(_tail, completer.future)) {
+          _tail = null;
+        }
         completer.complete();
       }
     }
@@ -78,6 +83,8 @@ class OsFileTaskspaceMutex implements TaskspaceMutex {
     final explicitProvider = _explicitLockFileProvider;
     if (explicitProvider != null) {
       lockFile = await explicitProvider();
+    } else if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return _fallback.synchronized(action);
     } else {
       try {
         lockFile = await defaultBrightspaceLockFile();
@@ -107,7 +114,7 @@ class OsFileTaskspaceMutex implements TaskspaceMutex {
     File lockFile,
     Future<T> Function() action,
   ) async {
-    await lockFile.parent.create(recursive: true);
+    lockFile.parent.createSync(recursive: true);
     final bindings = _WindowsLockBindings.instance;
     final handle = await _acquireWindowsHandle(bindings, lockFile.path);
     try {
@@ -142,7 +149,7 @@ class OsFileTaskspaceMutex implements TaskspaceMutex {
     File lockFile,
     Future<T> Function() action,
   ) async {
-    await lockFile.create(recursive: true);
+    lockFile.createSync(recursive: true);
     final bindings = _PosixLockBindings.instance;
     final fd = await _acquirePosixFd(bindings, lockFile.path);
     try {
