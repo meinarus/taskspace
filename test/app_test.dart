@@ -9,11 +9,13 @@ import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.da
 import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
 import 'support/fake_home_widget_updater.dart';
+import 'support/fake_reminder_scheduler.dart';
 
 void main() {
   testWidgets('App starts on Home overview with 4 bottom navigation tabs', (
     tester,
   ) async {
+    final scheduler = FakeReminderScheduler();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -22,16 +24,19 @@ void main() {
           organizationCatalogProvider.overrideWith(
             (ref) => Stream.value(const OrganizationCatalog()),
           ),
+          reminderSchedulerProvider.overrideWithValue(scheduler),
         ],
         child: const TaskspaceApp(),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Today'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Today'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('Today timeline'), findsOneWidget);
-    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text('View calendar'), findsOneWidget);
+    expect(find.text('Upcoming'), findsNothing);
+    expect(scheduler.permissionRequests, 1);
 
     await tester.tap(
       find.descendant(
@@ -41,6 +46,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
+    expect(find.byTooltip('Organize'), findsOneWidget);
     expect(find.text('No tasks yet'), findsOneWidget);
 
     await tester.tap(
@@ -51,6 +57,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Schedule'), findsOneWidget);
+    expect(find.text('Calendar'), findsOneWidget);
+    expect(find.text('Classes'), findsOneWidget);
     expect(find.text('Nothing scheduled'), findsOneWidget);
 
     await tester.tap(

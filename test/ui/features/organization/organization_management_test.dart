@@ -45,7 +45,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Subjects'));
+    await tester.tap(find.text('Subjects, folders & tags'));
     await tester.pumpAndSettle();
   }
 

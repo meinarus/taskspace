@@ -133,6 +133,7 @@ void main() {
       final mondayMarkers = snapshot.markersFor(DateTime(2026, 11, 23));
       expect(mondayMarkers.hasClasses, isTrue);
       expect(mondayMarkers.hasIncompleteTask, isTrue);
+      expect(mondayMarkers.hasUpcomingIncompleteTask, isTrue);
       expect(mondayMarkers.hasOverdueTask, isTrue);
       expect(mondayMarkers.hasCompletedTask, isTrue);
 
@@ -142,6 +143,69 @@ void main() {
       expect(week[2].tasks.map((t) => t.title), ['Wednesday assignment']);
       expect(week.last.date, DateTime(2026, 11, 29));
       expect(week.last.isEmpty, isTrue);
+    });
+
+    test('keeps overdue marker strictly on deadline date and shows planned marker on future Do date', () {
+      final now = DateTime(2026, 11, 23, 10, 0);
+      final created = DateTime(2026, 11, 1);
+      final overdueWithFutureDo = PlannerTask(
+        id: 1,
+        title: 'Finish Lab Report',
+        notes: '',
+        dueAt: DateTime(2026, 11, 22, 23, 59),
+        doAt: DateTime(2026, 11, 25),
+        priority: TaskPriority.high,
+        isCompleted: false,
+        createdAt: created,
+        updatedAt: created,
+        completedAt: null,
+      );
+      final dueAndPlannedSameDay = PlannerTask(
+        id: 2,
+        title: 'Same Day Quiz',
+        notes: '',
+        dueAt: DateTime(2026, 11, 26, 18, 0),
+        doAt: DateTime(2026, 11, 26),
+        priority: TaskPriority.medium,
+        isCompleted: false,
+        createdAt: created,
+        updatedAt: created,
+        completedAt: null,
+      );
+
+      final snapshot = PlannerSnapshot(
+        now: now,
+        tasks: [overdueWithFutureDo, dueAndPlannedSameDay],
+        schedules: const [],
+      );
+
+      final dueDayMarkers = snapshot.markersFor(DateTime(2026, 11, 22));
+      expect(dueDayMarkers.hasOverdueTask, isTrue);
+      expect(dueDayMarkers.hasUpcomingIncompleteTask, isFalse);
+
+      final futureDoMarkers = snapshot.markersFor(DateTime(2026, 11, 25));
+      expect(futureDoMarkers.hasOverdueTask, isFalse);
+      expect(futureDoMarkers.hasUpcomingIncompleteTask, isTrue);
+      expect(futureDoMarkers.hasIncompleteTask, isTrue);
+
+      expect(
+        snapshot
+            .dayAgenda(DateTime(2026, 11, 22))
+            .taskRoleOnDay(overdueWithFutureDo),
+        PlannerDayTaskRole.due,
+      );
+      expect(
+        snapshot
+            .dayAgenda(DateTime(2026, 11, 25))
+            .taskRoleOnDay(overdueWithFutureDo),
+        PlannerDayTaskRole.planned,
+      );
+      final sameDayAgenda = snapshot.dayAgenda(DateTime(2026, 11, 26));
+      expect(sameDayAgenda.tasks, hasLength(1));
+      expect(
+        sameDayAgenda.taskRoleOnDay(dueAndPlannedSameDay),
+        PlannerDayTaskRole.dueAndPlanned,
+      );
     });
   });
 
@@ -209,7 +273,7 @@ void main() {
     }
 
     testWidgets(
-      'Today and Week schedule views display tasks and classes by date and add prefilled tasks',
+      'Inline Calendar Month and Week views display tasks and classes by date and add prefilled tasks',
       (tester) async {
         final now = DateTime(2026, 11, 23, 9, 30); // Monday
         final mathId = await organization.create(
@@ -255,6 +319,14 @@ void main() {
         );
         await tasks.createTask(
           TaskDraft(
+            title: 'Planned Essay Draft',
+            dueAt: DateTime(2026, 11, 27, 23, 59),
+            doAt: DateTime(2026, 11, 25),
+            priority: TaskPriority.low,
+          ),
+        );
+        await tasks.createTask(
+          TaskDraft(
             title: 'December Essay',
             dueAt: DateTime(2026, 12, 2, 23, 59),
           ),
@@ -262,23 +334,47 @@ void main() {
 
         await launchPlanner(tester, now: now);
 
-        // Today (Monday Nov 23) is selected initially.
+        // Inline Month Calendar is shown by default with Today (Monday Nov 23) selected.
+        expect(find.text('November 2026'), findsOneWidget);
+        expect(find.text('Calendar'), findsOneWidget);
+        expect(find.text('Classes'), findsOneWidget);
+        expect(find.text('TODAY'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Submit Problem Set 4'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Discrete Math'), findsWidgets);
         expect(find.text('NOW'), findsOneWidget);
         expect(find.text('Submit Problem Set 4'), findsOneWidget);
         expect(find.text('Read Kernel Chapter'), findsNothing);
 
-        // Move forward 2 days to Wednesday Nov 25.
-        await tester.tap(find.byTooltip('Next day'));
+        // Scroll back up to Month grid and tap Nov 25 directly.
+        await tester.scrollUntilVisible(
+          find.text('November 2026'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(
+          find.descendant(of: find.byType(GridView), matching: find.text('25')),
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Next day'));
-        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Planned Essay Draft'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Operating Systems'), findsWidgets);
         expect(find.text('Read Kernel Chapter'), findsOneWidget);
+        expect(find.text('Planned Essay Draft'), findsOneWidget);
+        expect(find.text('Due'), findsWidgets);
+        expect(find.text('Planned'), findsOneWidget);
         expect(find.text('Submit Problem Set 4'), findsNothing);
 
         // Toggle task completion inline from Schedule.
-        final checkboxFinder = find.byType(Checkbox).first;
+        final checkboxFinder = find.bySemanticsLabel(
+          'Complete Read Kernel Chapter',
+        );
         await Scrollable.ensureVisible(
           tester.element(checkboxFinder),
           alignment: 0.5,
@@ -308,32 +404,80 @@ void main() {
         );
         await tester.tap(find.byKey(const ValueKey('quick-task-submit')));
         await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Prep Wed Lab'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Prep Wed Lab'), findsOneWidget);
 
-        // Open Month Calendar sheet to jump to December 2.
-        await tester.tap(find.textContaining('Nov 25').first);
+        // Page to December inline and select Dec 2.
+        final nextMonth = find.byTooltip('Next month');
+        await tester.scrollUntilVisible(
+          nextMonth,
+          -200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(nextMonth);
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Next month'));
+        await tester.tap(nextMonth);
         await tester.pumpAndSettle();
         expect(find.text('December 2026'), findsOneWidget);
-        await tester.tap(find.text('2').first);
+        final dec2 = find
+            .descendant(of: find.byType(GridView), matching: find.text('2'))
+            .first;
+        await tester.ensureVisible(dec2);
         await tester.pumpAndSettle();
+        await tester.tap(dec2);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('December Essay'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
         expect(find.text('December Essay'), findsOneWidget);
 
         // Jump back to Today.
-        await tester.tap(find.widgetWithText(TextButton, 'Today').last);
+        final todayButton = find.widgetWithText(TextButton, 'Today');
+        await tester.scrollUntilVisible(
+          todayButton,
+          -200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(todayButton);
         await tester.pumpAndSettle();
+        await tester.tap(todayButton);
+        await tester.pumpAndSettle();
+        expect(find.text('November 2026'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Submit Problem Set 4'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
         expect(find.text('Submit Problem Set 4'), findsOneWidget);
 
-        // Switch to Week view.
-        await tester.tap(find.text('Week'));
+        // Switch inline Calendar to Week mode and navigate to Next week.
+        final weekChip = find.widgetWithText(ChoiceChip, 'Week');
+        await tester.scrollUntilVisible(
+          weekChip,
+          -200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(weekChip);
+        await tester.pumpAndSettle();
+        await tester.tap(weekChip);
         await tester.pumpAndSettle();
         expect(find.text('Nov 23 – Nov 29, 2026'), findsOneWidget);
         expect(find.text('Submit Problem Set 4'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Next week'));
+        final nextWeek = find.byTooltip('Next week');
+        await tester.ensureVisible(nextWeek);
+        await tester.pumpAndSettle();
+        await tester.tap(nextWeek);
         await tester.pumpAndSettle();
         expect(find.text('Nov 30 – Dec 6, 2026'), findsOneWidget);
+        await tester.tap(find.text('2'));
+        await tester.pumpAndSettle();
         expect(find.text('December Essay'), findsOneWidget);
       },
     );
@@ -346,6 +490,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
+      // November 2026 is a 6-row month grid (Oct 26 -> Dec 6).
       final now = DateTime(2026, 11, 23, 9, 30);
       final subjectId = await organization.create(
         OrganizationKind.subject,
@@ -370,15 +515,26 @@ void main() {
       );
 
       await launchPlanner(tester, now: now, largeText: true);
+      expect(find.text('November 2026'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.textContaining('Nov 23').first);
-      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Finish Milestone Planning Document'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Finish Milestone Planning Document'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Week'));
+      final weekChip = find.widgetWithText(ChoiceChip, 'Week');
+      await tester.scrollUntilVisible(
+        weekChip,
+        -200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(weekChip);
+      await tester.pumpAndSettle();
+      await tester.tap(weekChip);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });

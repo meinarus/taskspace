@@ -535,8 +535,8 @@ void main() {
         ),
       );
       expect(find.text('Sprint 1 Prototype (Final)'), findsOneWidget);
-      expect(find.text('Brightspace · Assignment'), findsOneWidget);
-      expect(find.text('Brightspace · Quiz'), findsOneWidget);
+      expect(find.byTooltip('Brightspace · Assignment'), findsOneWidget);
+      expect(find.byTooltip('Brightspace · Quiz'), findsOneWidget);
 
       await tap(tester, find.text('Sprint 1 Prototype (Final)'));
       expect(find.text('Brightspace · Assignment'), findsOneWidget);

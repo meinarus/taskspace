@@ -5,6 +5,7 @@ import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/app_preferences.dart';
+import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/class_schedule.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
@@ -257,4 +258,77 @@ void main() {
     expect(find.widgetWithText(AppBar, 'Settings'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Settings shows state-aware Brightspace CTA, slim Organization row, conditional Reconnect alerts, and blocked notification banner',
+    (tester) async {
+      reminderScheduler.notificationsEnabled = false;
+      await launchSettings(tester);
+
+      // Disconnected: Reconnect alerts hidden, slim Organization row visible, blocked banner shown.
+      expect(find.text('Subjects, folders & tags'), findsOneWidget);
+      expect(find.text('0 subjects · 0 folders · 0 tags'), findsOneWidget);
+      expect(find.text('Reconnect alerts'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Open settings'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.textContaining('Notifications are off in Android settings'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Open settings'));
+      await tester.pumpAndSettle();
+      expect(reminderScheduler.openNotificationSettingsCount, 1);
+
+      // Simulate enabling OS notifications and resuming the app.
+      reminderScheduler.notificationsEnabled = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Notifications are off in Android settings'),
+        findsNothing,
+      );
+
+      // Connect Brightspace with no courses selected -> CTA is "Choose courses",
+      // no duplicate chevron icon button, and Reconnect alerts becomes visible.
+      await brightspace.connect('https://school.example', testCredentials);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskspaceApp)),
+      );
+      container.invalidate(brightspaceAccountProvider);
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Choose courses'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Choose courses'), findsOneWidget);
+      expect(find.byTooltip('Manage Brightspace'), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('Reconnect alerts'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Reconnect alerts'), findsOneWidget);
+
+      // Mark session expired -> CTA switches to "Reconnect".
+      api.failure = const BrightspaceException(BrightspaceFailure.expired);
+      try {
+        await brightspace.refreshCourses();
+      } catch (_) {}
+      container.invalidate(brightspaceAccountProvider);
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Reconnect'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Reconnect'), findsOneWidget);
+    },
+  );
 }

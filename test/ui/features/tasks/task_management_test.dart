@@ -12,6 +12,7 @@ import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.da
 import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
 import '../../../support/fake_reminder_scheduler.dart';
+import '../../../support/memory_organization_repository.dart';
 import '../../../support/memory_task_repository.dart';
 
 Future<void> launchApp(
@@ -581,6 +582,101 @@ void main() {
       expect(repository.records.values.single.title, 'Landscape task');
       expect(repository.records.values.single.notes, 'Stays expanded');
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Tasks Organize shortcut, bidirectional filter chips, pinned Reset, and High-only priority badges work cleanly',
+    (tester) async {
+      final org = MemoryOrganizationRepository();
+      addTearDown(org.close);
+      final bioId = await org.create(OrganizationKind.subject, 'Biology');
+      final labsId = await org.create(OrganizationKind.folder, 'Labs');
+
+      await repository.createTask(
+        TaskDraft(
+          title: 'Urgent Bio Exam',
+          priority: TaskPriority.high,
+          subjectId: bioId,
+          folderId: labsId,
+        ),
+      );
+      await repository.createTask(
+        TaskDraft(
+          title: 'Routine Notes',
+          priority: TaskPriority.medium,
+          subjectId: bioId,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            taskRepositoryProvider.overrideWithValue(repository),
+            organizationRepositoryProvider.overrideWithValue(org),
+            schedulesProvider.overrideWith((ref) => Stream.value(const [])),
+          ],
+          child: const TaskspaceApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Tasks'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // High-only priority badges on task list tiles.
+      expect(find.text('High'), findsOneWidget);
+      expect(find.text('Medium'), findsNothing);
+
+      // AppBar Organize button opens Organization screen directly.
+      await tester.tap(find.byTooltip('Organize'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Organization'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      // Apply sheet filters (Subject = Biology, Priority = Medium, Group by = None),
+      // verify active removable chips + pinned Reset preserving Group by = None.
+      await tester.tap(find.byTooltip('View and filter'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'None'));
+      await tester.scrollUntilVisible(
+        find.widgetWithText(ChoiceChip, 'Medium'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Biology'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Medium'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Routine Notes'), findsOneWidget);
+      expect(find.text('Urgent Bio Exam'), findsNothing);
+      expect(find.widgetWithText(InputChip, 'Biology'), findsOneWidget);
+      expect(find.widgetWithText(InputChip, 'Medium'), findsOneWidget);
+
+      // Tapping High Priority quick chip clears conflicting Medium priority filter.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'High Priority'));
+      await tester.pumpAndSettle();
+      expect(find.text('Urgent Bio Exam'), findsOneWidget);
+      expect(find.text('Routine Notes'), findsNothing);
+      expect(find.widgetWithText(InputChip, 'Medium'), findsNothing);
+      expect(find.widgetWithText(InputChip, 'Biology'), findsOneWidget);
+
+      // Deleting filtered subject from catalog prunes stale filter automatically.
+      await org.delete(OrganizationKind.subject, bioId);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(InputChip, 'Biology'), findsNothing);
+
+      // Sticky Cancel on TaskFormScreen works cleanly.
+      await openFullNewTaskForm(tester);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
     },
   );
 }

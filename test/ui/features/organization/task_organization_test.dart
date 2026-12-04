@@ -200,7 +200,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tapText(tester, 'Subjects');
+      await tapText(tester, 'Subjects, folders & tags');
       await tapText(tester, 'Biology');
       expect(find.text('Study cells'), findsOneWidget);
       expect(find.text('Personal task'), findsNothing);
