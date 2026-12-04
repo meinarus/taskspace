@@ -103,6 +103,20 @@ void main() {
       updater.emitClick(Uri.parse('taskspace://widget/schedule'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, 'Schedule'), findsOneWidget);
+      expect(find.text('No classes scheduled yet'), findsOneWidget);
+      expect(
+        find.widgetWithText(FloatingActionButton, 'Class'),
+        findsOneWidget,
+      );
+
+      updater.emitClick(Uri.parse('taskspace://widget/planner'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Schedule'), findsOneWidget);
+      expect(find.text('This week'), findsOneWidget);
+      expect(
+        find.widgetWithText(FloatingActionButton, 'Add task'),
+        findsOneWidget,
+      );
     },
   );
 }

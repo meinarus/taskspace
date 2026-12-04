@@ -12,6 +12,7 @@ import '../ui/features/settings/view_models/settings_providers.dart';
 import '../ui/features/tasks/view_models/task_providers.dart';
 import 'providers.dart';
 import 'router.dart';
+import 'tab_intents.dart';
 
 class TaskspaceApp extends ConsumerStatefulWidget {
   const TaskspaceApp({super.key});
@@ -63,6 +64,15 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
   void _handleWidgetUri(Uri? uri) {
     final route = routePathFromWidgetUri(uri);
     if (route == null || !mounted) return;
+    if (route == '/schedule') {
+      ref
+          .read(scheduleTabIntentProvider.notifier)
+          .request(ScheduleTabMode.classes);
+    } else if (route == '/planner') {
+      ref
+          .read(scheduleTabIntentProvider.notifier)
+          .request(ScheduleTabMode.calendar);
+    }
     ref.read(routerProvider).go(route);
   }
 
