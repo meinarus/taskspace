@@ -10,6 +10,7 @@ class MemoryTaskRepository implements TaskRepository {
   final _brightspaceSourceNotes = <int, String>{};
   final _changes = StreamController<List<PlannerTask>>.broadcast();
   int _nextId = 1;
+  int brightspaceReplaceEpoch = 0;
   bool failWrites = false;
 
   @override
@@ -112,6 +113,9 @@ class MemoryTaskRepository implements TaskRepository {
     );
     return nextId;
   }
+
+  @override
+  Future<int> getBrightspaceReplaceEpoch() async => brightspaceReplaceEpoch;
 
   @override
   Future<BrightspaceCourseworkChanges> syncBrightspaceCoursework(

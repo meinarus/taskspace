@@ -86,6 +86,12 @@ class MemoryBackupRepository implements BackupRepository {
       return _merge(backup);
     }
 
+    final preRestoreEpoch = tasks.brightspaceReplaceEpoch;
+    final liveFolderNames = <int, String>{
+      for (final folder in organization.catalog.ofKind(OrganizationKind.folder))
+        folder.id: folder.name,
+    };
+
     final allGroups = [...backup.subjects, ...backup.folders, ...backup.labels];
     organization.replaceAll(allGroups);
 
@@ -136,10 +142,16 @@ class MemoryBackupRepository implements BackupRepository {
         ),
     ]);
 
+    final newReplaceEpoch = preRestoreEpoch + 1;
+    tasks.brightspaceReplaceEpoch = newReplaceEpoch;
+
     return BackupRestoreResult(
       taskCount: backup.tasks.length,
       scheduleCount: backup.schedules.length,
       groupCount: backup.groupCount,
+      preRestoreEpoch: preRestoreEpoch,
+      liveFolderNames: Map<int, String>.unmodifiable(liveFolderNames),
+      newReplaceEpoch: newReplaceEpoch,
     );
   }
 

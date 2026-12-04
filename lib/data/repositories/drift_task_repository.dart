@@ -186,6 +186,10 @@ class DriftTaskRepository implements TaskRepository {
   );
 
   @override
+  Future<int> getBrightspaceReplaceEpoch() =>
+      _database.getBrightspaceReplaceEpoch();
+
+  @override
   Future<BrightspaceCourseworkChanges> syncBrightspaceCoursework(
     String origin,
     List<BrightspaceCourseworkItem> items,
