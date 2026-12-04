@@ -12,6 +12,7 @@ import '../ui/features/settings/view_models/settings_providers.dart';
 import '../ui/features/tasks/view_models/task_providers.dart';
 import 'providers.dart';
 import 'router.dart';
+import 'tab_intents.dart';
 
 class TaskspaceApp extends ConsumerStatefulWidget {
   const TaskspaceApp({super.key});
@@ -29,6 +30,10 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_requestNotificationPermissionOnLaunch());
+    });
     Future.microtask(() async {
       if (!mounted) return;
       unawaited(
@@ -42,6 +47,13 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
     });
   }
 
+  Future<void> _requestNotificationPermissionOnLaunch() async {
+    await ref.read(reminderSchedulerProvider).requestPermission();
+    if (mounted) {
+      ref.invalidate(notificationsPermissionAllowedProvider);
+    }
+  }
+
   @override
   void dispose() {
     unawaited(_widgetClickSubscription?.cancel());
@@ -52,6 +64,15 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
   void _handleWidgetUri(Uri? uri) {
     final route = routePathFromWidgetUri(uri);
     if (route == null || !mounted) return;
+    if (route == '/schedule') {
+      ref
+          .read(scheduleTabIntentProvider.notifier)
+          .request(ScheduleTabMode.classes);
+    } else if (route == '/planner') {
+      ref
+          .read(scheduleTabIntentProvider.notifier)
+          .request(ScheduleTabMode.calendar);
+    }
     ref.read(routerProvider).go(route);
   }
 
@@ -63,6 +84,7 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
       ref.invalidate(taskProvider);
       ref.invalidate(organizationCatalogProvider);
       ref.invalidate(brightspaceAccountProvider);
+      ref.invalidate(notificationsPermissionAllowedProvider);
       unawaited(ref.read(brightspaceActionsProvider.notifier).autoSync());
     }
   }

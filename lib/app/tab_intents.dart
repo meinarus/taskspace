@@ -4,37 +4,54 @@ enum TasksQuickFilter {
   all,
   highPriority,
   dueSoon,
+  today,
   overdue,
   upcoming,
   completed,
 }
 
-enum ScheduleTabMode { today, week, classes }
+class TasksTabIntent {
+  const TasksTabIntent(this.filter, {this.referenceNow});
 
-class TasksFilterIntentNotifier extends Notifier<TasksQuickFilter?> {
+  final TasksQuickFilter filter;
+  final DateTime? referenceNow;
+}
+
+enum ScheduleTabMode { calendar, classes }
+
+class ScheduleTabIntent {
+  const ScheduleTabIntent(this.mode, {this.focusDate});
+
+  final ScheduleTabMode mode;
+  final DateTime? focusDate;
+}
+
+class TasksFilterIntentNotifier extends Notifier<TasksTabIntent?> {
   @override
-  TasksQuickFilter? build() => null;
+  TasksTabIntent? build() => null;
 
-  void request(TasksQuickFilter filter) => state = filter;
+  void request(TasksQuickFilter filter, {DateTime? referenceNow}) =>
+      state = TasksTabIntent(filter, referenceNow: referenceNow);
 
   void clear() => state = null;
 }
 
 final tasksFilterIntentProvider =
-    NotifierProvider<TasksFilterIntentNotifier, TasksQuickFilter?>(
+    NotifierProvider<TasksFilterIntentNotifier, TasksTabIntent?>(
       TasksFilterIntentNotifier.new,
     );
 
-class ScheduleTabIntentNotifier extends Notifier<ScheduleTabMode?> {
+class ScheduleTabIntentNotifier extends Notifier<ScheduleTabIntent?> {
   @override
-  ScheduleTabMode? build() => null;
+  ScheduleTabIntent? build() => null;
 
-  void request(ScheduleTabMode mode) => state = mode;
+  void request(ScheduleTabMode mode, {DateTime? focusDate}) =>
+      state = ScheduleTabIntent(mode, focusDate: focusDate);
 
   void clear() => state = null;
 }
 
 final scheduleTabIntentProvider =
-    NotifierProvider<ScheduleTabIntentNotifier, ScheduleTabMode?>(
+    NotifierProvider<ScheduleTabIntentNotifier, ScheduleTabIntent?>(
       ScheduleTabIntentNotifier.new,
     );

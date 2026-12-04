@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/tab_intents.dart';
@@ -29,6 +30,7 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
   TasksQuickFilter _quickFilter = TasksQuickFilter.all;
   TaskViewOptions _options = TaskViewOptions.defaults;
   final Set<String> _collapsedGroups = {};
+  DateTime? _intentReferenceNow;
 
   @override
   void initState() {
@@ -47,27 +49,39 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
     _applyIntent(intent);
   }
 
-  void _applyIntent(TasksQuickFilter intent) {
+  void _applyIntent(TasksTabIntent intent) {
+    _search.clear();
     setState(() {
-      switch (intent) {
+      _query = '';
+      _intentReferenceNow = intent.referenceNow;
+      _collapsedGroups.clear();
+      final preserved = TaskViewOptions(
+        groupBy: _options.groupBy,
+        sortBy: _options.sortBy,
+        ascending: _options.ascending,
+      );
+      switch (intent.filter) {
         case TasksQuickFilter.all:
           _quickFilter = TasksQuickFilter.all;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.all);
+          _options = preserved;
         case TasksQuickFilter.highPriority:
           _quickFilter = TasksQuickFilter.highPriority;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.all);
+          _options = preserved;
         case TasksQuickFilter.dueSoon:
           _quickFilter = TasksQuickFilter.dueSoon;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.all);
+          _options = preserved;
         case TasksQuickFilter.completed:
           _quickFilter = TasksQuickFilter.completed;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.all);
+          _options = preserved;
+        case TasksQuickFilter.today:
+          _quickFilter = TasksQuickFilter.all;
+          _options = preserved.copyWith(dateFilter: TaskDateFilter.today);
         case TasksQuickFilter.overdue:
           _quickFilter = TasksQuickFilter.all;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.overdue);
+          _options = preserved.copyWith(dateFilter: TaskDateFilter.overdue);
         case TasksQuickFilter.upcoming:
           _quickFilter = TasksQuickFilter.all;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.upcoming);
+          _options = preserved.copyWith(dateFilter: TaskDateFilter.upcoming);
       }
     });
   }
@@ -82,10 +96,58 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
     _search.clear();
     setState(() {
       _query = '';
+      _intentReferenceNow = null;
       _quickFilter = TasksQuickFilter.all;
-      _options = widget.group == null
-          ? TaskViewOptions.defaults
-          : TaskViewOptions.defaults.copyWith(groupBy: TaskGroupBy.none);
+      _options = TaskViewOptions(
+        groupBy: _options.groupBy,
+        sortBy: _options.sortBy,
+        ascending: _options.ascending,
+      );
+    });
+  }
+
+  TaskViewOptions _pruneOptionsForCatalog(
+    TaskViewOptions options,
+    OrganizationCatalog catalog,
+  ) {
+    final clearSubject =
+        options.subjectId != null &&
+        catalog.nameOf(OrganizationKind.subject, options.subjectId) == null;
+    final clearFolder =
+        options.folderId != null &&
+        catalog.nameOf(OrganizationKind.folder, options.folderId) == null;
+    final clearTag =
+        options.tagId != null &&
+        catalog.nameOf(OrganizationKind.label, options.tagId) == null;
+    if (!clearSubject && !clearFolder && !clearTag) return options;
+    return options.copyWith(
+      clearSubject: clearSubject,
+      clearFolder: clearFolder,
+      clearTag: clearTag,
+    );
+  }
+
+  void _selectQuickFilter(TasksQuickFilter next) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _intentReferenceNow = null;
+      _quickFilter = next;
+      switch (next) {
+        case TasksQuickFilter.all:
+          _options = _options.copyWith(
+            dateFilter: TaskDateFilter.all,
+            clearPriority: true,
+          );
+        case TasksQuickFilter.highPriority:
+          _options = _options.copyWith(clearPriority: true);
+        case TasksQuickFilter.dueSoon:
+        case TasksQuickFilter.completed:
+          _options = _options.copyWith(dateFilter: TaskDateFilter.all);
+        case TasksQuickFilter.today:
+        case TasksQuickFilter.overdue:
+        case TasksQuickFilter.upcoming:
+          break;
+      }
     });
   }
 
@@ -97,7 +159,23 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
       catalog: catalog,
     );
     if (updated != null && mounted) {
-      setState(() => _options = updated);
+      final latestCatalog = ref.read(organizationCatalogProvider).asData?.value;
+      final validated = latestCatalog == null
+          ? updated
+          : _pruneOptionsForCatalog(updated, latestCatalog);
+      setState(() {
+        _intentReferenceNow = null;
+        _options = validated;
+        if (validated.dateFilter != TaskDateFilter.all &&
+            (_quickFilter == TasksQuickFilter.dueSoon ||
+                _quickFilter == TasksQuickFilter.completed)) {
+          _quickFilter = TasksQuickFilter.all;
+        }
+        if (validated.priority != null &&
+            _quickFilter == TasksQuickFilter.highPriority) {
+          _quickFilter = TasksQuickFilter.all;
+        }
+      });
     }
   }
 
@@ -107,9 +185,7 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
     DateTime now,
   ) {
     final trimmedQuery = _query.trim().toLowerCase();
-    final today = DateTime(now.year, now.month, now.day);
-    final dueSoonEnd = DateTime(now.year, now.month, now.day + 2, 23, 59, 59);
-    final upcomingEnd = DateTime(now.year, now.month, now.day + 7, 23, 59, 59);
+    final dueSoonEndExclusive = DateTime(now.year, now.month, now.day + 3);
 
     final filtered = source.where((task) {
       // Quick filter strip
@@ -123,10 +199,11 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
         case TasksQuickFilter.dueSoon:
           if (task.isCompleted ||
               task.dueAt == null ||
-              task.dueAt!.isAfter(dueSoonEnd)) {
+              !task.dueAt!.isBefore(dueSoonEndExclusive)) {
             return false;
           }
         case TasksQuickFilter.all:
+        case TasksQuickFilter.today:
         case TasksQuickFilter.overdue:
         case TasksQuickFilter.upcoming:
           if (task.isCompleted) return false;
@@ -166,21 +243,11 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
         case TaskDateFilter.all:
           break;
         case TaskDateFilter.overdue:
-          if (task.dueAt == null || !task.dueAt!.isBefore(now)) return false;
+          if (!isTaskOverdue(task, now)) return false;
         case TaskDateFilter.today:
-          final due = task.dueAt;
-          if (due == null ||
-              due.year != today.year ||
-              due.month != today.month ||
-              due.day != today.day) {
-            return false;
-          }
+          if (!isTaskDueTodayRemaining(task, now)) return false;
         case TaskDateFilter.upcoming:
-          if (task.dueAt == null ||
-              task.dueAt!.isBefore(now) ||
-              task.dueAt!.isAfter(upcomingEnd)) {
-            return false;
-          }
+          if (!isTaskFutureUpcoming(task, now)) return false;
         case TaskDateFilter.noDate:
           if (task.dueAt != null) return false;
       }
@@ -384,10 +451,18 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
         }
       });
     }
+    ref.listen(organizationCatalogProvider, (_, next) {
+      final loaded = next.asData?.value;
+      if (loaded == null) return;
+      final pruned = _pruneOptionsForCatalog(_options, loaded);
+      if (pruned != _options) {
+        setState(() => _options = pruned);
+      }
+    });
 
     final theme = Theme.of(context);
     final tokens = TaskspaceColors.of(context);
-    final now = ref.watch(homeClockProvider)();
+    final now = _intentReferenceNow ?? ref.watch(homeClockProvider)();
     final group = widget.group;
     final catalog =
         ref.watch(organizationCatalogProvider).asData?.value ??
@@ -403,7 +478,17 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
         _quickFilter != TasksQuickFilter.all;
 
     return Scaffold(
-      appBar: AppBar(title: Text(group?.name ?? 'Tasks')),
+      appBar: AppBar(
+        title: Text(group?.name ?? 'Tasks'),
+        actions: [
+          if (group == null)
+            IconButton(
+              tooltip: 'Organize',
+              onPressed: () => context.push('/organization'),
+              icon: const Icon(Icons.folder_copy_outlined),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -484,51 +569,69 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
                       ChoiceChip(
                         showCheckmark: false,
                         label: const Text('All'),
-                        selected: _quickFilter == TasksQuickFilter.all,
-                        onSelected: (_) {
-                          HapticFeedback.selectionClick();
-                          setState(() => _quickFilter = TasksQuickFilter.all);
-                        },
+                        selected:
+                            _quickFilter == TasksQuickFilter.all &&
+                            _options.dateFilter == TaskDateFilter.all &&
+                            _options.priority == null,
+                        onSelected: (_) =>
+                            _selectQuickFilter(TasksQuickFilter.all),
                       ),
                       const SizedBox(width: 8),
                       ChoiceChip(
                         showCheckmark: false,
                         label: const Text('High Priority'),
                         selected: _quickFilter == TasksQuickFilter.highPriority,
-                        onSelected: (_) {
-                          HapticFeedback.selectionClick();
-                          setState(
-                            () => _quickFilter = TasksQuickFilter.highPriority,
-                          );
-                        },
+                        onSelected: (_) =>
+                            _selectQuickFilter(TasksQuickFilter.highPriority),
                       ),
                       const SizedBox(width: 8),
                       ChoiceChip(
                         showCheckmark: false,
                         label: const Text('Due Soon'),
                         selected: _quickFilter == TasksQuickFilter.dueSoon,
-                        onSelected: (_) {
-                          HapticFeedback.selectionClick();
-                          setState(
-                            () => _quickFilter = TasksQuickFilter.dueSoon,
-                          );
-                        },
+                        onSelected: (_) =>
+                            _selectQuickFilter(TasksQuickFilter.dueSoon),
                       ),
                       const SizedBox(width: 8),
                       ChoiceChip(
                         showCheckmark: false,
                         label: const Text('Completed'),
                         selected: _quickFilter == TasksQuickFilter.completed,
-                        onSelected: (_) {
-                          HapticFeedback.selectionClick();
-                          setState(
-                            () => _quickFilter = TasksQuickFilter.completed,
-                          );
-                        },
+                        onSelected: (_) =>
+                            _selectQuickFilter(TasksQuickFilter.completed),
                       ),
                     ],
                   ),
                 ),
+                if (filterCount > 0) ...[
+                  const SizedBox(height: 8),
+                  _ActiveFilterChipsRow(
+                    options: _options,
+                    catalog: catalog,
+                    onRemoveDate: () => setState(() {
+                      _intentReferenceNow = null;
+                      _options = _options.copyWith(
+                        dateFilter: TaskDateFilter.all,
+                      );
+                    }),
+                    onRemoveSubject: () => setState(
+                      () => _options = _options.copyWith(clearSubject: true),
+                    ),
+                    onRemoveFolder: () => setState(
+                      () => _options = _options.copyWith(
+                        clearFolder: true,
+                        inboxOnly: false,
+                      ),
+                    ),
+                    onRemovePriority: () => setState(
+                      () => _options = _options.copyWith(clearPriority: true),
+                    ),
+                    onRemoveTag: () => setState(
+                      () => _options = _options.copyWith(clearTag: true),
+                    ),
+                    onReset: _clearAllFilters,
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Expanded(
                   child: tasksAsync.when(
@@ -638,6 +741,121 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
         onPressed: () => showQuickAddTaskSheet(context, initialGroup: group),
         icon: const Icon(Icons.add),
         label: const Text('Add task'),
+      ),
+    );
+  }
+}
+
+class _ActiveFilterChipsRow extends StatelessWidget {
+  const _ActiveFilterChipsRow({
+    required this.options,
+    required this.catalog,
+    required this.onRemoveDate,
+    required this.onRemoveSubject,
+    required this.onRemoveFolder,
+    required this.onRemovePriority,
+    required this.onRemoveTag,
+    required this.onReset,
+  });
+
+  final TaskViewOptions options;
+  final OrganizationCatalog catalog;
+  final VoidCallback onRemoveDate;
+  final VoidCallback onRemoveSubject;
+  final VoidCallback onRemoveFolder;
+  final VoidCallback onRemovePriority;
+  final VoidCallback onRemoveTag;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final chips = <Widget>[];
+    if (options.dateFilter != TaskDateFilter.all) {
+      chips.add(
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text(options.dateFilter.label),
+          onDeleted: onRemoveDate,
+          deleteButtonTooltipMessage:
+              'Remove ${options.dateFilter.label} filter',
+        ),
+      );
+    }
+    if (options.subjectId != null) {
+      final name =
+          catalog.nameOf(OrganizationKind.subject, options.subjectId) ??
+          'Subject';
+      chips.add(
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text(name),
+          onDeleted: onRemoveSubject,
+          deleteButtonTooltipMessage: 'Remove $name filter',
+        ),
+      );
+    }
+    if (options.inboxOnly || options.folderId != null) {
+      final label = options.inboxOnly
+          ? 'Inbox'
+          : (catalog.nameOf(OrganizationKind.folder, options.folderId) ??
+                'Folder');
+      chips.add(
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text(label),
+          onDeleted: onRemoveFolder,
+          deleteButtonTooltipMessage: 'Remove $label filter',
+        ),
+      );
+    }
+    if (options.priority != null) {
+      chips.add(
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text(options.priority!.label),
+          onDeleted: onRemovePriority,
+          deleteButtonTooltipMessage:
+              'Remove ${options.priority!.label} priority filter',
+        ),
+      );
+    }
+    if (options.tagId != null) {
+      final name =
+          catalog.nameOf(OrganizationKind.label, options.tagId) ?? 'Tag';
+      chips.add(
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text('#$name'),
+          onDeleted: onRemoveTag,
+          deleteButtonTooltipMessage: 'Remove $name tag filter',
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < chips.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    chips[i],
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          TextButton(
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            onPressed: onReset,
+            child: const Text('Reset'),
+          ),
+        ],
       ),
     );
   }

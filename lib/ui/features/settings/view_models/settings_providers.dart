@@ -14,6 +14,10 @@ final appPreferencesProvider = Provider<AppPreferences>((ref) {
       AppPreferences.defaults;
 });
 
+final notificationsPermissionAllowedProvider = FutureProvider.autoDispose<bool>(
+  (ref) => ref.watch(reminderSchedulerProvider).areNotificationsEnabled(),
+);
+
 final settingsActionsProvider =
     NotifierProvider<SettingsActions, AsyncValue<void>>(SettingsActions.new);
 
@@ -33,6 +37,12 @@ class SettingsActions extends Notifier<AsyncValue<void>> {
     await _save(current.copyWith(taskRemindersEnabled: enabled));
 
     final scheduler = ref.read(reminderSchedulerProvider);
+    if (enabled) {
+      await scheduler.requestPermission();
+      if (ref.mounted) {
+        ref.invalidate(notificationsPermissionAllowedProvider);
+      }
+    }
     final tasks = ref.read(tasksProvider).asData?.value;
     if (tasks == null) return;
     for (final task in tasks) {
@@ -50,6 +60,12 @@ class SettingsActions extends Notifier<AsyncValue<void>> {
     await _save(current.copyWith(classRemindersEnabled: enabled));
 
     final scheduler = ref.read(reminderSchedulerProvider);
+    if (enabled) {
+      await scheduler.requestPermission();
+      if (ref.mounted) {
+        ref.invalidate(notificationsPermissionAllowedProvider);
+      }
+    }
     final schedules = ref.read(schedulesProvider).asData?.value;
     if (schedules == null) return;
     for (final entry in schedules) {
@@ -65,6 +81,12 @@ class SettingsActions extends Notifier<AsyncValue<void>> {
     final current = ref.read(appPreferencesProvider);
     if (current.reconnectNotificationsEnabled == enabled) return;
     await _save(current.copyWith(reconnectNotificationsEnabled: enabled));
+    if (enabled) {
+      await ref.read(reminderSchedulerProvider).requestPermission();
+      if (ref.mounted) {
+        ref.invalidate(notificationsPermissionAllowedProvider);
+      }
+    }
   }
 
   Future<void> _save(AppPreferences next) async {

@@ -80,6 +80,32 @@ void main() {
     expect((decoded['items'] as List).length, 3);
   });
 
+  test('TasksWidgetSnapshot includes up to 30 active tasks by default for scrollable widgets', () {
+    final now = DateTime(2026, 11, 23, 10, 0);
+    final created = DateTime(2026, 11, 1);
+    final tasks = List.generate(
+      35,
+      (index) => PlannerTask(
+        id: index + 1,
+        title: 'Task ${index + 1}',
+        notes: '',
+        dueAt: now.add(Duration(hours: index + 1)),
+        priority: TaskPriority.medium,
+        isCompleted: false,
+        createdAt: created,
+        updatedAt: created,
+        completedAt: null,
+      ),
+    );
+
+    final snapshot = TasksWidgetSnapshot.fromTasks(tasks, now: now);
+
+    expect(snapshot.totalActiveCount, 35);
+    expect(snapshot.items.length, 30);
+    expect(snapshot.items.first.title, 'Task 1');
+    expect(snapshot.items.last.title, 'Task 30');
+  });
+
   test('ScheduleWidgetSnapshot groups weekly classes by ISO weekday and sorts by time', () {
     final created = DateTime(2026, 11, 1);
     final snapshot = ScheduleWidgetSnapshot.fromSchedules([

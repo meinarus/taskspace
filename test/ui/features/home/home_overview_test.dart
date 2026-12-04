@@ -155,8 +155,79 @@ void main() {
           'Due Right Now',
           'Due Day 7 End',
         ]);
+        expect(overview.todayDueTasks.map((t) => t.title), ['Due Right Now']);
+        expect(overview.futureUpcomingTasks.map((t) => t.title), [
+          'Due Day 7 End',
+        ]);
       },
     );
+
+    test('shared date predicates handle exact deadline equality, midnight, and DST boundaries', () {
+      final created = DateTime(2026, 3, 1);
+      final springForwardDay = DateTime(2026, 3, 8, 23, 59);
+      final exactNowTask = PlannerTask(
+        id: 1,
+        title: 'Exact Now',
+        notes: '',
+        dueAt: springForwardDay,
+        priority: TaskPriority.medium,
+        isCompleted: false,
+        createdAt: created,
+        updatedAt: created,
+        completedAt: null,
+      );
+      final midnightTomorrowTask = PlannerTask(
+        id: 2,
+        title: 'Midnight Tomorrow',
+        notes: '',
+        dueAt: DateTime(2026, 3, 9, 0, 0),
+        priority: TaskPriority.medium,
+        isCompleted: false,
+        createdAt: created,
+        updatedAt: created,
+        completedAt: null,
+      );
+      final daySevenEndTask = PlannerTask(
+        id: 3,
+        title: 'Day 7 End',
+        notes: '',
+        dueAt: DateTime(2026, 3, 15, 23, 59, 59),
+        priority: TaskPriority.medium,
+        isCompleted: false,
+        createdAt: created,
+        updatedAt: created,
+        completedAt: null,
+      );
+      final dayEightMidnightTask = PlannerTask(
+        id: 4,
+        title: 'Day 8 Midnight',
+        notes: '',
+        dueAt: DateTime(2026, 3, 16, 0, 0),
+        priority: TaskPriority.medium,
+        isCompleted: false,
+        createdAt: created,
+        updatedAt: created,
+        completedAt: null,
+      );
+
+      expect(isTaskOverdue(exactNowTask, springForwardDay), isFalse);
+      expect(isTaskDueTodayRemaining(exactNowTask, springForwardDay), isTrue);
+      expect(isTaskFutureUpcoming(exactNowTask, springForwardDay), isFalse);
+
+      expect(
+        isTaskDueTodayRemaining(midnightTomorrowTask, springForwardDay),
+        isFalse,
+      );
+      expect(
+        isTaskFutureUpcoming(midnightTomorrowTask, springForwardDay),
+        isTrue,
+      );
+      expect(isTaskFutureUpcoming(daySevenEndTask, springForwardDay), isTrue);
+      expect(
+        isTaskFutureUpcoming(dayEightMidnightTask, springForwardDay),
+        isFalse,
+      );
+    });
   });
 
   group('HomeScreen widget', () {
@@ -219,16 +290,18 @@ void main() {
         final fixedNow = DateTime(2026, 11, 23, 9, 30); // Monday 9:30 AM
         await launch(tester, fixedNow: fixedNow);
 
-        expect(find.text('Today'), findsOneWidget);
+        expect(find.widgetWithText(AppBar, 'Today'), findsOneWidget);
         expect(find.text('Nothing scheduled for today.'), findsOneWidget);
-        expect(
-          find.text('No upcoming deadlines in the next 7 days.'),
-          findsOneWidget,
-        );
+        expect(find.text('View calendar'), findsOneWidget);
+        expect(find.text('Upcoming'), findsNothing);
 
         final subjectId = await organization.create(
           OrganizationKind.subject,
           'Software Engineering 2',
+        );
+        final folderId = await organization.create(
+          OrganizationKind.folder,
+          'Labs',
         );
         await schedules.createSchedules([
           ClassScheduleDraft(
@@ -256,9 +329,17 @@ void main() {
         );
         await tasks.createTask(
           TaskDraft(
+            title: 'Quiz Tonight',
+            dueAt: DateTime(2026, 11, 23, 20, 0),
+            subjectId: subjectId,
+          ),
+        );
+        await tasks.createTask(
+          TaskDraft(
             title: 'Lab Exercise 4',
             dueAt: DateTime(2026, 11, 25, 17, 0),
             subjectId: subjectId,
+            folderId: folderId,
           ),
         );
         await tasks.createTask(
@@ -266,24 +347,67 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('0 due today'), findsOneWidget);
+        expect(find.text('1 due today'), findsOneWidget);
         expect(find.text('1 overdue'), findsOneWidget);
         expect(find.text('1 upcoming'), findsOneWidget);
         expect(find.text('Submit Proposal'), findsOneWidget);
+        expect(find.text('Quiz Tonight'), findsOneWidget);
+        expect(find.text('Lab Exercise 4'), findsNothing);
         expect(find.text('Final Exam'), findsNothing);
         expect(find.text('NOW'), findsOneWidget);
         expect(find.text('Room 302'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Lab Exercise 4'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+
+        // Leave a stale search query and collapsed group in Tasks, then verify
+        // Home glance pills reset stale filters and match 1-to-1 counts.
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text('Tasks'),
+          ),
         );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('task-search-field')),
+          'Final Exam',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Final Exam'), findsWidgets);
+        expect(find.text('Quiz Tonight'), findsNothing);
+
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text('Home'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('1 due today'));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
+        expect(find.text('Quiz Tonight'), findsOneWidget);
+        expect(find.text('Lab Exercise 4'), findsNothing);
+        expect(find.widgetWithText(InputChip, 'Today'), findsOneWidget);
+
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text('Home'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('1 upcoming'));
+        await tester.pumpAndSettle();
         expect(find.text('Lab Exercise 4'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Submit Proposal'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
+        expect(find.text('Quiz Tonight'), findsNothing);
+        expect(find.widgetWithText(InputChip, 'Upcoming'), findsOneWidget);
+
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text('Home'),
+          ),
         );
+        await tester.pumpAndSettle();
 
         // Completing an overdue task removes it from Overdue tasks.
         await tester.tap(find.byType(Checkbox).first);
@@ -298,12 +422,14 @@ void main() {
         await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
 
-        // Tap Schedule shortcut to switch to Schedule tab.
-        await tester.tap(find.widgetWithText(TextButton, 'Schedule'));
+        // Browse away in Schedule, then return via Home Calendar shortcut to verify reset to today.
+        await tester.tap(find.widgetWithText(TextButton, 'Calendar'));
         await tester.pumpAndSettle();
         expect(find.widgetWithText(AppBar, 'Schedule'), findsOneWidget);
+        await tester.tap(find.byTooltip('Next month'));
+        await tester.pumpAndSettle();
+        expect(find.text('December 2026'), findsOneWidget);
 
-        // Switch back to Home, then use All tasks shortcut to open Tasks tab.
         await tester.tap(
           find.descendant(
             of: find.byType(NavigationBar),
@@ -311,15 +437,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.text('All tasks'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.tap(find.text('All tasks'));
+        await tester.tap(find.widgetWithText(TextButton, 'Calendar'));
         await tester.pumpAndSettle();
-        expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
-        expect(find.text('Final Exam'), findsOneWidget);
+        expect(find.text('November 2026'), findsOneWidget);
       },
     );
 

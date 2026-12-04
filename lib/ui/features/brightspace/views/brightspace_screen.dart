@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/brightspace_account.dart';
 import '../../../../domain/models/brightspace_coursework.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/surface_widgets.dart';
 import '../../tasks/views/task_format.dart';
 import '../view_models/brightspace_providers.dart';
@@ -49,7 +50,7 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
             child: ListView(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
               children: [
                 account.when(
                   loading: () =>
@@ -158,126 +159,263 @@ class _BrightspaceScreenState extends ConsumerState<BrightspaceScreen> {
     BrightspaceAccount account,
     BrightspaceSyncSummary? syncSummary,
     bool busy,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Icon(
-        account.needsReconnect ? Icons.sync_problem : Icons.school_outlined,
-        size: 40,
-        color: Theme.of(context).colorScheme.primary,
-      ),
-      const SizedBox(height: 16),
-      Text(
-        account.displayName,
-        style: Theme.of(context).textTheme.headlineSmall,
-      ),
-      const SizedBox(height: 8),
-      Text(Uri.parse(account.origin).host),
-      const SizedBox(height: 24),
-      Text(
-        '${account.selectedCourseIds.length} ${account.selectedCourseIds.length == 1 ? 'course' : 'courses'} selected',
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
-      const SizedBox(height: 8),
-      const Text('Choose the courses you want to import coursework from.'),
-      if (account.lastSyncedAt != null) ...[
-        const SizedBox(height: 8),
-        Text('Last synced: ${formatDeadline(context, account.lastSyncedAt)}'),
-      ],
-      const SizedBox(height: 16),
-      if (account.needsReconnect) ...[
-        const Text(
-          'Your Brightspace session expired. Reconnect to update your courses. Your saved selection is still here.',
-        ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: busy ? null : () => _login(account.origin),
-          icon: const Icon(Icons.login),
-          label: const Text('Reconnect Brightspace'),
-        ),
-        const SizedBox(height: 12),
-      ],
-      Wrap(
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          if (!account.needsReconnect)
-            FilledButton.icon(
-              onPressed: busy || account.selectedCourseIds.isEmpty
-                  ? null
-                  : () => ref
-                        .read(brightspaceActionsProvider.notifier)
-                        .syncCoursework(),
-              icon: const Icon(Icons.sync),
-              label: const Text('Sync coursework'),
-            ),
-          OutlinedButton(
-            onPressed: busy
-                ? null
-                : () {
-                    ref.read(brightspaceActionsProvider.notifier).clearError();
-                    context.push('/brightspace/courses');
-                  },
-            child: const Text('Manage courses'),
+  ) {
+    final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
+    final selectedCount = account.selectedCourseIds.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Account card
+        TaskspaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: account.needsReconnect
+                          ? tokens.highPriorityBg
+                          : tokens.subtleSurface,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      account.needsReconnect
+                          ? Icons.sync_problem
+                          : Icons.school_outlined,
+                      size: 22,
+                      color: account.needsReconnect
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          account.displayName,
+                          style: theme.textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          Uri.parse(account.origin).host,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  StatusPill(
+                    label: account.needsReconnect
+                        ? 'Reconnect needed'
+                        : 'Connected',
+                    backgroundColor: account.needsReconnect
+                        ? tokens.highPriorityBg
+                        : tokens.successBg,
+                    foregroundColor: account.needsReconnect
+                        ? tokens.highPriorityFg
+                        : tokens.successFg,
+                  ),
+                  if (account.lastSyncedAt != null)
+                    Text(
+                      'Last synced: ${formatDeadline(context, account.lastSyncedAt)}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ),
-          if (!account.needsReconnect)
-            OutlinedButton.icon(
-              onPressed: busy
-                  ? null
-                  : () =>
-                        ref.read(brightspaceActionsProvider.notifier).refresh(),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Refresh courses'),
-            ),
-        ],
-      ),
-      if (!account.needsReconnect && account.selectedCourseIds.isEmpty) ...[
-        const SizedBox(height: 12),
-        const Text(
-          'Select at least one course to import assignments and quizzes.',
+        ),
+        const SizedBox(height: 14),
+
+        // 2. Coursework & sync card
+        TaskspaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '$selectedCount ${selectedCount == 1 ? 'course' : 'courses'} selected',
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Choose the courses you want to import coursework from.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (account.needsReconnect) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tokens.highPriorityBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'Your Brightspace session expired. Reconnect to update your courses. Your saved selection is still here.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.highPriorityFg,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  if (account.needsReconnect)
+                    FilledButton.icon(
+                      onPressed: busy ? null : () => _login(account.origin),
+                      icon: const Icon(Icons.login, size: 18),
+                      label: const Text('Reconnect Brightspace'),
+                    )
+                  else
+                    FilledButton.icon(
+                      onPressed: busy || account.selectedCourseIds.isEmpty
+                          ? null
+                          : () => ref
+                                .read(brightspaceActionsProvider.notifier)
+                                .syncCoursework(),
+                      icon: const Icon(Icons.sync, size: 18),
+                      label: const Text('Sync coursework'),
+                    ),
+                  OutlinedButton(
+                    onPressed: busy
+                        ? null
+                        : () {
+                            ref
+                                .read(brightspaceActionsProvider.notifier)
+                                .clearError();
+                            context.push('/brightspace/courses');
+                          },
+                    child: const Text('Manage courses'),
+                  ),
+                  if (!account.needsReconnect)
+                    OutlinedButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => ref
+                                .read(brightspaceActionsProvider.notifier)
+                                .refresh(),
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Refresh courses'),
+                    ),
+                ],
+              ),
+              if (!account.needsReconnect &&
+                  account.selectedCourseIds.isEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Select at least one course to import assignments and quizzes.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              if (syncSummary != null) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tokens.subtleSurface,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _syncSummaryMessage(syncSummary),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (syncSummary.partialCourseCount > 0) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Some coursework tools were unavailable for ${syncSummary.partialCourseCount} ${syncSummary.partialCourseCount == 1 ? 'course' : 'courses'}.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      if (syncSummary.completionUnavailableCourseCount > 0) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Could not check completion for some coursework. Those tasks kept their status.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 3. Auto-sync & connection card
+        TaskspaceCard(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SwitchListTile(
+                key: const Key('brightspace-auto-sync'),
+                title: const Text('Auto-sync coursework'),
+                subtitle: const Text(
+                  'Sync automatically when saving courses, opening the app, and periodically in the background.',
+                ),
+                value: account.autoSyncEnabled,
+                onChanged: busy
+                    ? null
+                    : (value) => ref
+                          .read(brightspaceActionsProvider.notifier)
+                          .setAutoSyncEnabled(value),
+              ),
+              const Divider(indent: 16, endIndent: 16),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.error,
+                    ),
+                    onPressed: busy ? null : _disconnect,
+                    icon: const Icon(Icons.link_off_rounded, size: 18),
+                    label: const Text('Disconnect Brightspace'),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
-      if (syncSummary != null) ...[
-        const SizedBox(height: 16),
-        Text(_syncSummaryMessage(syncSummary)),
-        if (syncSummary.partialCourseCount > 0) ...[
-          const SizedBox(height: 4),
-          Text(
-            'Some coursework tools were unavailable for ${syncSummary.partialCourseCount} ${syncSummary.partialCourseCount == 1 ? 'course' : 'courses'}.',
-          ),
-        ],
-        if (syncSummary.completionUnavailableCourseCount > 0) ...[
-          const SizedBox(height: 4),
-          const Text(
-            'Could not check completion for some coursework. Those tasks kept their status.',
-          ),
-        ],
-      ],
-      const SizedBox(height: 16),
-      SwitchListTile(
-        key: const Key('brightspace-auto-sync'),
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Auto-sync coursework'),
-        subtitle: const Text(
-          'Sync automatically when saving courses, opening the app, and periodically in the background.',
-        ),
-        value: account.autoSyncEnabled,
-        onChanged: busy
-            ? null
-            : (value) => ref
-                  .read(brightspaceActionsProvider.notifier)
-                  .setAutoSyncEnabled(value),
-      ),
-      const SizedBox(height: 16),
-      TextButton(
-        style: TextButton.styleFrom(
-          foregroundColor: Theme.of(context).colorScheme.error,
-        ),
-        onPressed: busy ? null : _disconnect,
-        child: const Text('Disconnect Brightspace'),
-      ),
-    ],
-  );
+    );
+  }
 
   String _syncSummaryMessage(BrightspaceSyncSummary summary) {
     if (summary.importedCount == 0 && summary.updatedCount == 0) {
