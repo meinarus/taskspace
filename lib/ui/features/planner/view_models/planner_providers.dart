@@ -37,18 +37,36 @@ List<DateTime> monthCalendarDays(DateTime month) {
   ]);
 }
 
+enum PlannerDayTaskRole {
+  due('Due'),
+  planned('Planned'),
+  dueAndPlanned('Due · Planned');
+
+  const PlannerDayTaskRole(this.label);
+  final String label;
+}
+
 class PlannerDayMarkers {
   const PlannerDayMarkers({
     this.hasClasses = false,
-    this.hasIncompleteTask = false,
+    this.hasUpcomingIncompleteTask = false,
     this.hasOverdueTask = false,
     this.hasCompletedTask = false,
+    this.classCount = 0,
+    this.upcomingTaskCount = 0,
+    this.overdueTaskCount = 0,
   });
 
   final bool hasClasses;
-  final bool hasIncompleteTask;
+  final bool hasUpcomingIncompleteTask;
   final bool hasOverdueTask;
   final bool hasCompletedTask;
+  final int classCount;
+  final int upcomingTaskCount;
+  final int overdueTaskCount;
+
+  bool get hasIncompleteTask => hasOverdueTask || hasUpcomingIncompleteTask;
+  bool get hasAnyActivity => hasClasses || hasIncompleteTask;
 }
 
 class PlannerDayAgenda {
@@ -65,6 +83,21 @@ class PlannerDayAgenda {
   final List<PlannerTask> tasks;
 
   bool get isEmpty => classes.isEmpty && tasks.isEmpty;
+
+  bool isDueOnDay(PlannerTask task) =>
+      task.dueAt != null && normalizeDate(task.dueAt!) == date;
+
+  bool isPlannedOnDay(PlannerTask task) =>
+      task.doAt != null && normalizeDate(task.doAt!) == date;
+
+  PlannerDayTaskRole? taskRoleOnDay(PlannerTask task) {
+    final due = isDueOnDay(task);
+    final planned = isPlannedOnDay(task);
+    if (due && planned) return PlannerDayTaskRole.dueAndPlanned;
+    if (due) return PlannerDayTaskRole.due;
+    if (planned) return PlannerDayTaskRole.planned;
+    return null;
+  }
 }
 
 class PlannerSnapshot {
@@ -104,26 +137,35 @@ class PlannerSnapshot {
     final target = normalizeDate(date);
     final classes = _classesByWeekday[Weekday.fromIso(target.weekday)];
     final tasks = _tasksByDate[target];
-    var hasIncomplete = false;
-    var hasOverdue = false;
+    var upcomingTaskCount = 0;
+    var overdueTaskCount = 0;
     var hasCompleted = false;
     if (tasks != null) {
       for (final task in tasks) {
         if (task.isCompleted) {
           hasCompleted = true;
+          continue;
+        }
+        final isOverdueOnTarget =
+            task.dueAt != null &&
+            normalizeDate(task.dueAt!) == target &&
+            task.dueAt!.isBefore(now);
+        if (isOverdueOnTarget) {
+          overdueTaskCount++;
         } else {
-          hasIncomplete = true;
-          if (task.dueAt != null && task.dueAt!.isBefore(now)) {
-            hasOverdue = true;
-          }
+          upcomingTaskCount++;
         }
       }
     }
+    final classCount = classes?.length ?? 0;
     return PlannerDayMarkers(
-      hasClasses: classes != null && classes.isNotEmpty,
-      hasIncompleteTask: hasIncomplete,
-      hasOverdueTask: hasOverdue,
+      hasClasses: classCount > 0,
+      hasUpcomingIncompleteTask: upcomingTaskCount > 0,
+      hasOverdueTask: overdueTaskCount > 0,
       hasCompletedTask: hasCompleted,
+      classCount: classCount,
+      upcomingTaskCount: upcomingTaskCount,
+      overdueTaskCount: overdueTaskCount,
     );
   }
 

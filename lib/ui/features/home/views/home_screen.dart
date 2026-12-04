@@ -245,7 +245,10 @@ class HomeScreen extends ConsumerWidget {
                         onPressed: () {
                           ref
                               .read(scheduleTabIntentProvider.notifier)
-                              .request(ScheduleTabMode.today);
+                              .request(
+                                ScheduleTabMode.calendar,
+                                focusDate: data.now,
+                              );
                           context.go('/schedule');
                         },
                         child: const Text('Calendar'),
@@ -279,7 +282,10 @@ class HomeScreen extends ConsumerWidget {
                               onPressed: () {
                                 ref
                                     .read(scheduleTabIntentProvider.notifier)
-                                    .request(ScheduleTabMode.today);
+                                    .request(
+                                      ScheduleTabMode.calendar,
+                                      focusDate: data.now,
+                                    );
                                 context.go('/schedule');
                               },
                               child: const Text('View calendar'),

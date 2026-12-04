@@ -17,12 +17,14 @@ class TaskListTile extends ConsumerWidget {
     required this.task,
     this.now,
     this.embedded = false,
+    this.dayRoleLabel,
     super.key,
   });
 
   final PlannerTask task;
   final DateTime? now;
   final bool embedded;
+  final String? dayRoleLabel;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -140,6 +142,16 @@ class TaskListTile extends ConsumerWidget {
                     runSpacing: 5,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      if (dayRoleLabel != null)
+                        StatusPill(
+                          label: dayRoleLabel!,
+                          backgroundColor: dayRoleLabel == 'Planned'
+                              ? tokens.mediumPriorityBg
+                              : tokens.subtleSurface,
+                          foregroundColor: dayRoleLabel == 'Planned'
+                              ? tokens.mediumPriorityFg
+                              : theme.colorScheme.primary,
+                        ),
                       if (subjectName != null)
                         SubjectChip(
                           name: subjectName,
