@@ -1,9 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
+import 'package:taskspace/data/repositories/preferences_repository.dart';
 import 'package:taskspace/domain/models/app_preferences.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
@@ -11,6 +17,8 @@ import 'package:taskspace/domain/models/class_schedule.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/brightspace/view_models/brightspace_providers.dart';
+import 'package:taskspace/ui/features/organization/view_models/organization_providers.dart';
+import 'package:taskspace/ui/features/settings/view_models/settings_providers.dart';
 
 import '../../../support/brightspace_fakes.dart';
 import '../../../support/fake_backup_services.dart';
@@ -20,6 +28,20 @@ import '../../../support/memory_organization_repository.dart';
 import '../../../support/memory_preferences_repository.dart';
 import '../../../support/memory_schedule_repository.dart';
 import '../../../support/memory_task_repository.dart';
+
+class _DelayedPreferencesRepository extends MemoryPreferencesRepository {
+  _DelayedPreferencesRepository(this._diskPrefs, this._gate);
+
+  final AppPreferences _diskPrefs;
+  final Completer<void> _gate;
+
+  @override
+  Future<AppPreferences> load({bool forceRefresh = false}) async {
+    await _gate.future;
+    await save(_diskPrefs);
+    return current;
+  }
+}
 
 void main() {
   late MemoryTaskRepository tasks;
@@ -331,4 +353,277 @@ void main() {
       expect(find.text('Reconnect'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Settings default lead-time bottom sheets update preferences and trigger resyncAll cleanly at 2.0x text scale',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final mathId = await organization.create(
+        OrganizationKind.subject,
+        'Math',
+      );
+      final futureDue = DateTime.now().add(const Duration(days: 5));
+      final inheritedTaskId = await tasks.createTask(
+        TaskDraft(title: 'Default Task', dueAt: futureDue),
+      );
+      final customTaskId = await tasks.createTask(
+        TaskDraft(
+          title: 'Custom Task',
+          dueAt: futureDue,
+          reminderMinutesBefore: 15,
+        ),
+      );
+      final createdScheduleIds = await schedules.createSchedules([
+        ClassScheduleDraft(
+          subjectId: mathId,
+          day: Weekday.monday,
+          startMinutes: 9 * 60,
+          endMinutes: 10 * 60,
+        ),
+        ClassScheduleDraft(
+          subjectId: mathId,
+          day: Weekday.tuesday,
+          startMinutes: 10 * 60,
+          endMinutes: 11 * 60,
+          reminderMinutesBefore: 10,
+        ),
+      ]);
+      final inheritedClassId = createdScheduleIds[0];
+      final customClassId = createdScheduleIds[1];
+
+      await launchSettings(tester);
+
+      // Scroll to default task reminder picker row and change 1 day before -> 1 hour before -> Manual only.
+      final taskRow = find.byKey(const Key('settings-default-task-reminder'));
+      await tester.scrollUntilVisible(
+        taskRow,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(tester.element(taskRow), alignment: 0.3);
+      await tester.pumpAndSettle();
+      expect(find.text('1 day before'), findsOneWidget);
+
+      Future<void> tapSheetOption(String label) async {
+        final option = find.text(label);
+        if (option.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            option,
+            120,
+            scrollable: find.byType(Scrollable).last,
+          );
+        }
+        await Scrollable.ensureVisible(
+          tester.element(option.last),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(option.last);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(taskRow);
+      await tester.pumpAndSettle();
+      await tapSheetOption('1 hour before');
+      expect(preferences.current.defaultTaskReminderMinutes, 60);
+      expect(reminderScheduler.activeTaskOffsets, {
+        inheritedTaskId: 60,
+        customTaskId: 15,
+      });
+
+      await tester.tap(taskRow);
+      await tester.pumpAndSettle();
+      await tapSheetOption('Manual only');
+      expect(preferences.current.defaultTaskReminderMinutes, isNull);
+      expect(reminderScheduler.activeTaskOffsets, {customTaskId: 15});
+      expect(reminderScheduler.cancelledTaskIds, contains(inheritedTaskId));
+
+      // Change default class lead time: 15 minutes before -> 30 minutes before -> Manual only.
+      final classRow = find.byKey(const Key('settings-default-class-reminder'));
+      await tester.scrollUntilVisible(
+        classRow,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(tester.element(classRow), alignment: 0.3);
+      await tester.pumpAndSettle();
+
+      await tester.tap(classRow);
+      await tester.pumpAndSettle();
+      await tapSheetOption('30 minutes before');
+      expect(preferences.current.defaultClassReminderMinutes, 30);
+      expect(reminderScheduler.activeScheduleOffsets, {
+        inheritedClassId: 30,
+        customClassId: 10,
+      });
+
+      await tester.tap(classRow);
+      await tester.pumpAndSettle();
+      await tapSheetOption('Manual only');
+      expect(preferences.current.defaultClassReminderMinutes, isNull);
+      expect(reminderScheduler.activeScheduleOffsets, {customClassId: 10});
+      expect(
+        reminderScheduler.cancelledScheduleIds,
+        contains(inheritedClassId),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('Delayed disk FilePreferencesRepository.load() hydration prevents startup resyncAll from arming disabled reminders and protects concurrent saves', () async {
+    final tempDir = await Directory.systemTemp.createTemp('prefs_hydrate_');
+    addTearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+    final prefsFile = File(p.join(tempDir.path, 'app_preferences.json'));
+    await prefsFile.writeAsString(
+      jsonEncode(
+        AppPreferences.defaults
+            .copyWith(
+              taskRemindersEnabled: false,
+              clearDefaultClassReminder: true,
+            )
+            .toJson(),
+      ),
+    );
+
+    final dirGate = Completer<Directory>();
+    final filePrefs = FilePreferencesRepository(
+      directoryProvider: () => dirGate.future,
+    );
+    addTearDown(filePrefs.close);
+
+    // Concurrent load() callers must both await the real disk read.
+    final load1 = filePrefs.load();
+    final load2 = filePrefs.load();
+    dirGate.complete(tempDir);
+    final results = await Future.wait([load1, load2]);
+    expect(results[0].taskRemindersEnabled, isFalse);
+    expect(results[1].taskRemindersEnabled, isFalse);
+    expect(results[0].defaultClassReminderMinutes, isNull);
+
+    // Save generation guard: a concurrent save must not be clobbered by an in-flight forceRefresh load.
+    final slowDirGate = Completer<Directory>();
+    var calls = 0;
+    final racePrefs = FilePreferencesRepository(
+      directoryProvider: () {
+        calls++;
+        return calls == 1 ? slowDirGate.future : Future.value(tempDir);
+      },
+    );
+    addTearDown(racePrefs.close);
+    final staleLoad = racePrefs.load(forceRefresh: true);
+    await racePrefs.save(
+      AppPreferences.defaults.copyWith(defaultTaskReminderMinutes: 60),
+    );
+    slowDirGate.complete(tempDir);
+    final afterRace = await staleLoad;
+    expect(afterRace.defaultTaskReminderMinutes, 60);
+    expect((await racePrefs.load()).defaultTaskReminderMinutes, 60);
+  });
+
+  testWidgets(
+    'TaskspaceApp startup resyncAll awaits delayed preferences hydration before scheduling',
+    (tester) async {
+      final gate = Completer<void>();
+      final delayedPrefs = _DelayedPreferencesRepository(
+        AppPreferences.defaults.copyWith(taskRemindersEnabled: false),
+        gate,
+      );
+      addTearDown(delayedPrefs.close);
+      final futureDue = DateTime.now().add(const Duration(days: 3));
+      await tasks.createTask(
+        TaskDraft(title: 'Hydration Task', dueAt: futureDue),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            taskRepositoryProvider.overrideWithValue(tasks),
+            organizationRepositoryProvider.overrideWithValue(organization),
+            scheduleRepositoryProvider.overrideWithValue(schedules),
+            preferencesRepositoryProvider.overrideWithValue(delayedPrefs),
+            brightspaceRepositoryProvider.overrideWithValue(brightspace),
+            brightspaceSyncSchedulerProvider.overrideWithValue(
+              FakeBrightspaceSyncScheduler(),
+            ),
+            reminderSchedulerProvider.overrideWithValue(reminderScheduler),
+            homeWidgetUpdaterProvider.overrideWithValue(widgetUpdater),
+          ],
+          child: const TaskspaceApp(),
+        ),
+      );
+      await tester.pump();
+      // While disk load is still pending, startup resyncAll must NOT have scheduled anything yet.
+      expect(reminderScheduler.activeTaskOffsets, isEmpty);
+      expect(reminderScheduler.resyncCount, 0);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      // Once disk load resolves with taskRemindersEnabled: false, resyncAll runs and leaves alarms empty.
+      expect(reminderScheduler.resyncCount, 1);
+      expect(reminderScheduler.activeTaskOffsets, isEmpty);
+    },
+  );
+
+  test('Subject rename respects classRemindersEnabled and defaultClassReminderMinutes', () async {
+    final mathId = await organization.create(OrganizationKind.subject, 'Math');
+    final ids = await schedules.createSchedules([
+      ClassScheduleDraft(
+        subjectId: mathId,
+        day: Weekday.wednesday,
+        startMinutes: 11 * 60,
+        endMinutes: 12 * 60,
+        reminderMinutesBefore: null,
+      ),
+    ]);
+    final classId = ids.single;
+
+    final container = ProviderContainer(
+      overrides: [
+        taskRepositoryProvider.overrideWithValue(tasks),
+        organizationRepositoryProvider.overrideWithValue(organization),
+        scheduleRepositoryProvider.overrideWithValue(schedules),
+        preferencesRepositoryProvider.overrideWithValue(preferences),
+        reminderSchedulerProvider.overrideWithValue(reminderScheduler),
+        homeWidgetUpdaterProvider.overrideWithValue(widgetUpdater),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    // When class reminders are disabled, renaming subject cancels instead of scheduling.
+    await container
+        .read(settingsActionsProvider.notifier)
+        .setClassRemindersEnabled(false);
+    reminderScheduler.cancelledScheduleIds.clear();
+    await container
+        .read(organizationActionsProvider.notifier)
+        .save(OrganizationKind.subject, 'Linear Algebra', id: mathId);
+    expect(reminderScheduler.activeScheduleOffsets, isEmpty);
+    expect(reminderScheduler.cancelledScheduleIds, contains(classId));
+
+    // When class reminders are enabled with 30m default, renaming schedules with 30m.
+    await container
+        .read(settingsActionsProvider.notifier)
+        .setClassRemindersEnabled(true);
+    await container
+        .read(settingsActionsProvider.notifier)
+        .setDefaultClassReminderMinutes(30);
+    await container
+        .read(organizationActionsProvider.notifier)
+        .save(OrganizationKind.subject, 'Applied Linear Algebra', id: mathId);
+    expect(reminderScheduler.activeScheduleOffsets[classId], 30);
+    expect(
+      reminderScheduler.syncedSchedules.last.subjectName,
+      'Applied Linear Algebra',
+    );
+  });
 }

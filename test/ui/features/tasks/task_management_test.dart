@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/app/router.dart';
+import 'package:taskspace/domain/models/app_preferences.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
+import 'package:taskspace/domain/models/reminder.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/organization/view_models/organization_providers.dart';
 import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
@@ -13,6 +15,7 @@ import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
 import '../../../support/fake_reminder_scheduler.dart';
 import '../../../support/memory_organization_repository.dart';
+import '../../../support/memory_preferences_repository.dart';
 import '../../../support/memory_schedule_repository.dart';
 import '../../../support/memory_task_repository.dart';
 
@@ -20,6 +23,7 @@ Future<void> launchApp(
   WidgetTester tester,
   MemoryTaskRepository repository, {
   FakeReminderScheduler? reminderScheduler,
+  MemoryPreferencesRepository? preferencesRepository,
   OrganizationCatalog catalog = const OrganizationCatalog(),
 }) async {
   final org = MemoryOrganizationRepository();
@@ -37,6 +41,10 @@ Future<void> launchApp(
         ),
         if (reminderScheduler != null)
           reminderSchedulerProvider.overrideWithValue(reminderScheduler),
+        if (preferencesRepository != null)
+          preferencesRepositoryProvider.overrideWithValue(
+            preferencesRepository,
+          ),
       ],
       child: const TaskspaceApp(),
     ),
@@ -694,6 +702,140 @@ void main() {
       await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, 'Tasks'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Editing a muted task avoids dropdown crashes and preserves Off across the full remove-deadline cycle',
+    (tester) async {
+      final scheduler = FakeReminderScheduler();
+      final futureDue = DateTime.now().add(const Duration(days: 3));
+      final id = await repository.createTask(
+        TaskDraft(
+          title: 'Muted Essay',
+          dueAt: futureDue,
+          reminderMinutesBefore: reminderMutedSentinel,
+        ),
+      );
+
+      await launchApp(tester, repository, reminderScheduler: scheduler);
+      await tapText(tester, 'Muted Essay');
+      expect(find.text('Off'), findsOneWidget);
+
+      // Open Edit form -> muted (-1) displays 'Off' cleanly with zero duplicate-value crash.
+      await tester.tap(find.byTooltip('Edit task'));
+      await tester.pumpAndSettle();
+      expect(find.text('Off'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Remove deadline -> save -> reminder stays muted (-1) in storage.
+      await tapText(tester, 'Remove deadline');
+      await tapText(tester, 'Save changes');
+      expect(repository.records[id]!.dueAt, isNull);
+      expect(
+        repository.records[id]!.reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
+
+      // Reopen Edit form -> re-add deadline -> save -> reminder STILL stays Off (-1)!
+      await tester.tap(find.byTooltip('Edit task'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Add date');
+      await tapText(tester, 'OK');
+      await tapText(tester, 'Save changes');
+      expect(repository.records[id]!.dueAt, isNotNull);
+      expect(
+        repository.records[id]!.reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
+      expect(find.text('Off'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'TaskDetailScreen displays default, off, custom, and Settings-paused reminder states accurately',
+    (tester) async {
+      final prefs = MemoryPreferencesRepository();
+      addTearDown(prefs.close);
+      final futureDue = DateTime.now().add(const Duration(days: 4));
+      await repository.createTask(
+        TaskDraft(title: 'Default Deadline Task', dueAt: futureDue),
+      );
+      await launchApp(tester, repository, preferencesRepository: prefs);
+
+      // TaskListTile stays uncluttered (no '1 day before' badge for default tasks).
+      expect(find.text('1 day before'), findsNothing);
+
+      // TaskDetailScreen shows '1 day before (default)'.
+      await tapText(tester, 'Default Deadline Task');
+      expect(find.text('1 day before (default)'), findsOneWidget);
+
+      // Pause Task reminders in Settings -> shows 'Off (reminders paused in Settings)'.
+      await prefs.save(
+        AppPreferences.defaults.copyWith(taskRemindersEnabled: false),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Off (reminders paused in Settings)'), findsOneWidget);
+
+      // Re-enable with Manual only -> shows 'Off'.
+      await prefs.save(
+        AppPreferences.defaults.copyWith(
+          taskRemindersEnabled: true,
+          clearDefaultTaskReminder: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Off'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'TaskQuickAddSheet distinguishes dismissing the reminder picker from choosing Default or Off',
+    (tester) async {
+      await launchApp(tester, repository);
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      // Add a due date via Quick Add sheet (date picker followed by time picker).
+      await tester.tap(find.text('Due date'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      // Reminder chip starts unselected as 'Reminder' (using default).
+      expect(find.text('Reminder'), findsOneWidget);
+
+      // Open Reminder picker and select 'Off'.
+      await tester.ensureVisible(find.text('Reminder'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reminder'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Off'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reminder: Off'), findsOneWidget);
+
+      // Open Reminder picker again and dismiss without selecting -> keeps 'Reminder: Off'.
+      await tester.ensureVisible(find.text('Reminder: Off'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reminder: Off'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.text('Default (1 day before)'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Reminder: Off'), findsOneWidget);
+
+      // Save task -> persisted with reminderMutedSentinel (-1).
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-task-title')),
+        'Quick Muted Task',
+      );
+      await tester.tap(find.byKey(const ValueKey('quick-task-submit')));
+      await tester.pumpAndSettle();
+      expect(
+        repository.records.values.single.reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
     },
   );
 }
