@@ -17,7 +17,7 @@ import '../../tasks/views/task_quick_add_sheet.dart';
 import '../view_models/schedule_providers.dart';
 import 'schedule_format.dart';
 
-enum _CalendarLayout { month, week }
+enum _AgendaScope { day, week, monthTasks }
 
 class ScheduleScreen extends ConsumerStatefulWidget {
   const ScheduleScreen({super.key});
@@ -28,10 +28,13 @@ class ScheduleScreen extends ConsumerStatefulWidget {
 
 class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   ScheduleTabMode _mode = ScheduleTabMode.calendar;
-  _CalendarLayout _calendarLayout = _CalendarLayout.month;
+  _AgendaScope _scope = _AgendaScope.week;
+  bool _calendarCollapsed = false;
   late DateTime _selectedDate;
   late DateTime _visibleMonth;
   int? _subjectFilterId;
+  final _scrollController = ScrollController();
+  final _agendaHeadingKey = GlobalKey();
 
   @override
   void initState() {
@@ -39,6 +42,12 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
     _selectedDate = normalizeDate(ref.read(homeClockProvider)());
     _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month);
     Future.microtask(_consumeIntent);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   void _consumeIntent() {
@@ -55,52 +64,158 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
       if (intent.focusDate != null) {
         _selectedDate = normalizeDate(intent.focusDate!);
         _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month);
+        _scope = _AgendaScope.week;
       }
     });
+    if (intent.focusDate != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrollController.hasClients) {
+          _scrollController.jumpTo(0);
+        }
+      });
+    }
   }
 
-  void _selectDate(DateTime date) {
+  void _selectDateForDay(DateTime date, {bool scrollToAgenda = false}) {
     final normalized = normalizeDate(date);
     setState(() {
       _selectedDate = normalized;
       _visibleMonth = DateTime(normalized.year, normalized.month);
+      _scope = _AgendaScope.day;
     });
-  }
-
-  void _shiftMonth(int delta) {
-    setState(() {
-      _visibleMonth = DateTime(_visibleMonth.year, _visibleMonth.month + delta);
-    });
-  }
-
-  void _shiftWeek(int delta) {
-    _selectDate(addCalendarDays(_selectedDate, delta * 7));
-  }
-
-  void _setCalendarLayout(_CalendarLayout next, DateTime today) {
-    if (_calendarLayout == next) return;
-    setState(() {
-      _calendarLayout = next;
-      if (next == _CalendarLayout.week &&
-          (_selectedDate.year != _visibleMonth.year ||
-              _selectedDate.month != _visibleMonth.month)) {
-        if (today.year == _visibleMonth.year &&
-            today.month == _visibleMonth.month) {
-          _selectedDate = today;
-        } else {
-          _selectedDate = DateTime(_visibleMonth.year, _visibleMonth.month, 1);
+    if (scrollToAgenda) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _agendaHeadingKey.currentContext;
+        if (mounted && ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: 0.06,
+          );
         }
-      } else if (next == _CalendarLayout.month) {
-        _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month);
-      }
+      });
+    }
+  }
+
+  void _shiftMonth(int delta, DateTime today) {
+    final nextMonth = DateTime(_visibleMonth.year, _visibleMonth.month + delta);
+    final nextSelected =
+        today.year == nextMonth.year && today.month == nextMonth.month
+        ? today
+        : DateTime(nextMonth.year, nextMonth.month, 1);
+    setState(() {
+      _visibleMonth = nextMonth;
+      _selectedDate = nextSelected;
     });
   }
 
-  void _openAddTask() {
+  void _shiftWeek(int delta, {bool keepHeadingVisible = false}) {
+    final nextSelected = addCalendarDays(_selectedDate, delta * 7);
+    setState(() {
+      _selectedDate = nextSelected;
+      _visibleMonth = DateTime(nextSelected.year, nextSelected.month);
+    });
+    if (keepHeadingVisible &&
+        _scrollController.hasClients &&
+        _scrollController.offset > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _agendaHeadingKey.currentContext;
+        if (mounted && ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+          );
+        }
+      });
+    }
+  }
+
+  void _jumpToday(DateTime today) {
+    setState(() {
+      _selectedDate = today;
+      _visibleMonth = DateTime(today.year, today.month);
+    });
+  }
+
+  void _toggleCalendarCollapsed() {
+    final nextCollapsed = !_calendarCollapsed;
+    setState(() => _calendarCollapsed = nextCollapsed);
+    if (nextCollapsed &&
+        _scrollController.hasClients &&
+        _scrollController.offset > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrollController.hasClients) {
+          _scrollController.animateTo(
+            0,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
+    }
+  }
+
+  Future<void> _openScopeSheet(PlannerSnapshot snapshot) async {
+    final localizations = MaterialLocalizations.of(context);
+    final selectedWeekday = Weekday.fromIso(_selectedDate.weekday).shortLabel;
+    final dayTitle =
+        '$selectedWeekday, ${localizations.formatShortMonthDay(_selectedDate)}';
+    final weekStart = startOfWeek(_selectedDate);
+    final weekEnd = addCalendarDays(weekStart, 6);
+    final weekTitle =
+        '${localizations.formatShortMonthDay(weekStart)} – ${localizations.formatShortMonthDay(weekEnd)}';
+    final monthTitle = localizations.formatMonthYear(_visibleMonth);
+
+    final picked = await showModalBottomSheet<_AgendaScope>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => _AgendaScopeSheet(
+        current: _scope,
+        daySubtitle: '$dayTitle · classes and tasks',
+        weekSubtitle: '$weekTitle · classes and tasks',
+        monthSubtitle: '$monthTitle · tasks and deadlines',
+      ),
+    );
+    if (picked != null && mounted) {
+      final wasScrolled =
+          _scrollController.hasClients && _scrollController.offset > 0;
+      setState(() => _scope = picked);
+      if (wasScrolled) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final ctx = _agendaHeadingKey.currentContext;
+          if (mounted && ctx != null) {
+            Scrollable.ensureVisible(
+              ctx,
+              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+            );
+          }
+        });
+      }
+    }
+  }
+
+  void _openAddTask(DateTime today) {
+    DateTime targetDate;
+    switch (_scope) {
+      case _AgendaScope.day:
+        targetDate = _selectedDate;
+      case _AgendaScope.week:
+        final weekStart = startOfWeek(_selectedDate);
+        targetDate = startOfWeek(today) == weekStart ? today : _selectedDate;
+      case _AgendaScope.monthTasks:
+        targetDate =
+            today.year == _visibleMonth.year &&
+                today.month == _visibleMonth.month
+            ? today
+            : DateTime(_visibleMonth.year, _visibleMonth.month, 1);
+    }
     final initialDueAt = DateTime(
-      _selectedDate.year,
-      _selectedDate.month,
-      _selectedDate.day,
+      targetDate.year,
+      targetDate.month,
+      targetDate.day,
       23,
       59,
     );
@@ -121,6 +236,9 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
     final catalog =
         ref.watch(organizationCatalogProvider).asData?.value ??
         const OrganizationCatalog();
+    final today =
+        snapshotAsync.asData?.value.today ??
+        normalizeDate(ref.read(homeClockProvider)());
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -161,23 +279,36 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                           ref.invalidate(schedulesProvider);
                         },
                       ),
-                      data: (snapshot) => _CalendarAgendaView(
-                        layout: _calendarLayout,
-                        selectedDate: _selectedDate,
-                        visibleMonth: _visibleMonth,
-                        snapshot: snapshot,
-                        onSelectDate: _selectDate,
-                        onPrevious: () =>
-                            _calendarLayout == _CalendarLayout.month
-                            ? _shiftMonth(-1)
-                            : _shiftWeek(-1),
-                        onNext: () => _calendarLayout == _CalendarLayout.month
-                            ? _shiftMonth(1)
-                            : _shiftWeek(1),
-                        onJumpToday: () => _selectDate(snapshot.today),
-                        onChangeLayout: (next) =>
-                            _setCalendarLayout(next, snapshot.today),
-                      ),
+                      data: (snapshot) {
+                        final effectiveCollapsed =
+                            _calendarCollapsed &&
+                            _scope != _AgendaScope.monthTasks;
+                        return _CalendarAgendaView(
+                          scrollController: _scrollController,
+                          agendaHeadingKey: _agendaHeadingKey,
+                          scope: _scope,
+                          collapsed: effectiveCollapsed,
+                          selectedDate: _selectedDate,
+                          visibleMonth: _visibleMonth,
+                          snapshot: snapshot,
+                          onSelectDate: (date) => _selectDateForDay(date),
+                          onDrillIntoDay: (date) =>
+                              _selectDateForDay(date, scrollToAgenda: true),
+                          onPrevious: () => effectiveCollapsed
+                              ? _shiftWeek(-1)
+                              : _shiftMonth(-1, snapshot.today),
+                          onNext: () => effectiveCollapsed
+                              ? _shiftWeek(1)
+                              : _shiftMonth(1, snapshot.today),
+                          onPreviousWeek: () =>
+                              _shiftWeek(-1, keepHeadingVisible: true),
+                          onNextWeek: () =>
+                              _shiftWeek(1, keepHeadingVisible: true),
+                          onJumpToday: () => _jumpToday(snapshot.today),
+                          onToggleCollapsed: _toggleCalendarCollapsed,
+                          onOpenScopePicker: () => _openScopeSheet(snapshot),
+                        );
+                      },
                     ),
                     ScheduleTabMode.classes => schedulesAsync.when(
                       loading: () =>
@@ -209,7 +340,7 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
             )
           : FloatingActionButton.extended(
               heroTag: 'schedule-add-task-fab',
-              onPressed: _openAddTask,
+              onPressed: () => _openAddTask(today),
               icon: const Icon(Icons.add),
               label: const Text('Add task'),
             ),
@@ -241,28 +372,116 @@ class _ScheduleError extends StatelessWidget {
   }
 }
 
+class _AgendaScopeSheet extends StatelessWidget {
+  const _AgendaScopeSheet({
+    required this.current,
+    required this.daySubtitle,
+    required this.weekSubtitle,
+    required this.monthSubtitle,
+  });
+
+  final _AgendaScope current;
+  final String daySubtitle;
+  final String weekSubtitle;
+  final String monthSubtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final options = [
+      (
+        scope: _AgendaScope.day,
+        icon: Icons.today_outlined,
+        title: 'Selected day',
+        subtitle: daySubtitle,
+      ),
+      (
+        scope: _AgendaScope.week,
+        icon: Icons.view_week_outlined,
+        title: 'Week',
+        subtitle: weekSubtitle,
+      ),
+      (
+        scope: _AgendaScope.monthTasks,
+        icon: Icons.calendar_month_outlined,
+        title: 'Month tasks',
+        subtitle: monthSubtitle,
+      ),
+    ];
+
+    return SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const BottomSheetHeader(title: 'Agenda view'),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final option in options)
+                    ListTile(
+                      leading: Icon(
+                        option.icon,
+                        color: current == option.scope
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                      title: Text(option.title),
+                      subtitle: Text(option.subtitle),
+                      trailing: current == option.scope
+                          ? Icon(Icons.check, color: theme.colorScheme.primary)
+                          : null,
+                      onTap: () => Navigator.pop(context, option.scope),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _CalendarAgendaView extends StatelessWidget {
   const _CalendarAgendaView({
-    required this.layout,
+    required this.scrollController,
+    required this.agendaHeadingKey,
+    required this.scope,
+    required this.collapsed,
     required this.selectedDate,
     required this.visibleMonth,
     required this.snapshot,
     required this.onSelectDate,
+    required this.onDrillIntoDay,
     required this.onPrevious,
     required this.onNext,
+    required this.onPreviousWeek,
+    required this.onNextWeek,
     required this.onJumpToday,
-    required this.onChangeLayout,
+    required this.onToggleCollapsed,
+    required this.onOpenScopePicker,
   });
 
-  final _CalendarLayout layout;
+  final ScrollController scrollController;
+  final GlobalKey agendaHeadingKey;
+  final _AgendaScope scope;
+  final bool collapsed;
   final DateTime selectedDate;
   final DateTime visibleMonth;
   final PlannerSnapshot snapshot;
   final ValueChanged<DateTime> onSelectDate;
+  final ValueChanged<DateTime> onDrillIntoDay;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
+  final VoidCallback onPreviousWeek;
+  final VoidCallback onNextWeek;
   final VoidCallback onJumpToday;
-  final ValueChanged<_CalendarLayout> onChangeLayout;
+  final VoidCallback onToggleCollapsed;
+  final VoidCallback onOpenScopePicker;
 
   static const _dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -270,32 +489,71 @@ class _CalendarAgendaView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final localizations = MaterialLocalizations.of(context);
-    final agenda = snapshot.dayAgenda(selectedDate);
-    final totalEvents = agenda.classes.length + agenda.tasks.length;
-    final isMonth = layout == _CalendarLayout.month;
 
     final weekStart = startOfWeek(selectedDate);
     final weekEnd = addCalendarDays(weekStart, 6);
-    final headerLabel = isMonth
-        ? localizations.formatMonthYear(visibleMonth)
-        : (weekStart.year == weekEnd.year
-              ? '${localizations.formatShortMonthDay(weekStart)} – ${localizations.formatShortMonthDay(weekEnd)}, ${weekEnd.year}'
-              : '${localizations.formatShortMonthDay(weekStart)}, ${weekStart.year} – ${localizations.formatShortMonthDay(weekEnd)}, ${weekEnd.year}');
+    final weekRangeLabel = weekStart.year == weekEnd.year
+        ? '${localizations.formatShortMonthDay(weekStart)} – ${localizations.formatShortMonthDay(weekEnd)}, ${weekEnd.year}'
+        : '${localizations.formatShortMonthDay(weekStart)}, ${weekStart.year} – ${localizations.formatShortMonthDay(weekEnd)}, ${weekEnd.year}';
+    final calendarHeaderLabel = collapsed
+        ? weekRangeLabel
+        : localizations.formatMonthYear(visibleMonth);
 
     final todayMonth = DateTime(snapshot.today.year, snapshot.today.month);
-    final showTodayAction =
+    final isCurrentWeek = weekStart == startOfWeek(snapshot.today);
+    final showTodayAction = switch (scope) {
+      _AgendaScope.day =>
         selectedDate != snapshot.today ||
-        (isMonth && visibleMonth != todayMonth);
+            (!collapsed && visibleMonth != todayMonth),
+      _AgendaScope.week =>
+        !isCurrentWeek || (!collapsed && visibleMonth != todayMonth),
+      _AgendaScope.monthTasks => visibleMonth != todayMonth,
+    };
+    final canToggleCalendar = scope != _AgendaScope.monthTasks;
+    final showWeekSteppers = scope == _AgendaScope.week && !collapsed;
 
-    final selectedWeekday = Weekday.fromIso(selectedDate.weekday).shortLabel;
-    final selectedDateHeading =
-        '$selectedWeekday, ${localizations.formatShortMonthDay(selectedDate)}';
+    // Prepare agenda data and heading for the active scope.
+    final dayAgenda = snapshot.dayAgenda(selectedDate);
+    final weekAgendas = snapshot.weekAgenda(weekStart);
+    final monthAgendas = snapshot.monthTaskAgendas(visibleMonth);
+
+    final String scopeHeadingLabel;
+    final int displayedItemCount;
+    final bool showTodayPill;
+
+    switch (scope) {
+      case _AgendaScope.day:
+        final weekday = Weekday.fromIso(selectedDate.weekday).shortLabel;
+        scopeHeadingLabel =
+            '$weekday, ${localizations.formatShortMonthDay(selectedDate)}';
+        displayedItemCount = dayAgenda.classes.length + dayAgenda.tasks.length;
+        showTodayPill = dayAgenda.isToday;
+      case _AgendaScope.week:
+        scopeHeadingLabel = isCurrentWeek
+            ? 'This week'
+            : '${localizations.formatShortMonthDay(weekStart)} – ${localizations.formatShortMonthDay(weekEnd)}';
+        displayedItemCount = weekAgendas.fold<int>(
+          0,
+          (sum, day) => sum + day.classes.length + day.tasks.length,
+        );
+        showTodayPill = false;
+      case _AgendaScope.monthTasks:
+        scopeHeadingLabel =
+            '${localizations.formatMonthYear(visibleMonth)} tasks';
+        displayedItemCount = monthAgendas.fold<int>(
+          0,
+          (sum, day) => sum + day.tasks.length,
+        );
+        showTodayPill = false;
+    }
 
     return ListView(
+      key: const ValueKey('schedule-calendar-list'),
+      controller: scrollController,
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 104),
       children: [
         TaskspaceCard(
-          padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -303,82 +561,48 @@ class _CalendarAgendaView extends StatelessWidget {
                 children: [
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: isMonth ? 'Previous month' : 'Previous week',
+                    tooltip: collapsed ? 'Previous week' : 'Previous month',
                     onPressed: onPrevious,
                     icon: const Icon(Icons.chevron_left),
                   ),
                   Expanded(
                     child: Text(
-                      headerLabel,
+                      calendarHeaderLabel,
                       textAlign: TextAlign.center,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium,
                     ),
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: isMonth ? 'Next month' : 'Next week',
+                    tooltip: collapsed ? 'Next week' : 'Next month',
                     onPressed: onNext,
                     icon: const Icon(Icons.chevron_right),
                   ),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    Wrap(
-                      spacing: 6,
-                      children: [
-                        ChoiceChip(
-                          showCheckmark: false,
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          label: const Text('Month'),
-                          selected: isMonth,
-                          onSelected: (_) {
-                            HapticFeedback.selectionClick();
-                            onChangeLayout(_CalendarLayout.month);
-                          },
-                        ),
-                        ChoiceChip(
-                          showCheckmark: false,
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          label: const Text('Week'),
-                          selected: !isMonth,
-                          onSelected: (_) {
-                            HapticFeedback.selectionClick();
-                            onChangeLayout(_CalendarLayout.week);
-                          },
-                        ),
-                      ],
-                    ),
-                    if (showTodayAction)
-                      TextButton.icon(
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: onJumpToday,
-                        icon: const Icon(Icons.today_outlined, size: 16),
-                        label: const Text('Today'),
+              if (showTodayAction)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                  ],
+                      onPressed: onJumpToday,
+                      icon: const Icon(Icons.today_outlined, size: 16),
+                      label: const Text('Today'),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              if (isMonth)
+              if (!collapsed)
                 _MonthCalendarGrid(
                   visibleMonth: visibleMonth,
                   selectedDate: selectedDate,
+                  scope: scope,
                   snapshot: snapshot,
                   onSelectDate: onSelectDate,
                 )
@@ -395,7 +619,10 @@ class _CalendarAgendaView extends StatelessWidget {
                             return _WeekStripCell(
                               date: day,
                               letter: _dayLetters[i],
-                              isSelected: day == selectedDate,
+                              isSelected:
+                                  scope == _AgendaScope.day &&
+                                  day == selectedDate,
+                              isWeekHighlighted: scope == _AgendaScope.week,
                               isToday: day == snapshot.today,
                               markers: markers,
                               onTap: () {
@@ -409,70 +636,541 @@ class _CalendarAgendaView extends StatelessWidget {
                     ],
                   ],
                 ),
+              if (canToggleCalendar) ...[
+                const SizedBox(height: 2),
+                Center(
+                  child: TextButton(
+                    key: const ValueKey('schedule-calendar-collapse'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      foregroundColor: theme.colorScheme.onSurfaceVariant,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                    ),
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      onToggleCollapsed();
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          collapsed
+                              ? Icons.keyboard_arrow_down_rounded
+                              : Icons.keyboard_arrow_up_rounded,
+                          size: 18,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            collapsed ? 'Show month grid' : 'Show week strip',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
-        const SizedBox(height: 18),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(selectedDateHeading, style: theme.textTheme.titleMedium),
-                  if (agenda.isToday)
-                    StatusPill(
-                      label: 'TODAY',
-                      backgroundColor: theme.colorScheme.primary,
-                      foregroundColor: theme.colorScheme.onPrimary,
-                    ),
-                ],
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          key: agendaHeadingKey,
+          builder: (context, constraints) {
+            final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final compactHeading =
+                constraints.maxWidth < 310 || textScale > 1.35;
+
+            final scopeButton = Semantics(
+              button: true,
+              label: 'Change agenda view, currently $scopeHeadingLabel',
+              child: InkWell(
+                key: const ValueKey('schedule-agenda-scope-button'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onOpenScopePicker();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 6,
+                  ),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              scopeHeadingLabel,
+                              style: theme.textTheme.titleMedium,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.arrow_drop_down_rounded,
+                            size: 22,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                      if (showTodayPill)
+                        StatusPill(
+                          label: 'TODAY',
+                          backgroundColor: theme.colorScheme.primary,
+                          foregroundColor: theme.colorScheme.onPrimary,
+                        ),
+                    ],
+                  ),
+                ),
               ),
-            ),
-            Text(
-              totalEvents == 0
+            );
+
+            final weekSteppers = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Previous week',
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    onPreviousWeek();
+                  },
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Next week',
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    onNextWeek();
+                  },
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            );
+
+            final itemCountText = Text(
+              displayedItemCount == 0
                   ? 'Free'
-                  : '$totalEvents ${totalEvents == 1 ? 'item' : 'items'}',
+                  : '$displayedItemCount ${displayedItemCount == 1 ? 'item' : 'items'}',
               style: theme.textTheme.labelMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
-            ),
-          ],
+            );
+
+            if (!showWeekSteppers) {
+              return Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [scopeButton, itemCountText],
+              );
+            }
+
+            if (compactHeading) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(alignment: Alignment.centerLeft, child: scopeButton),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [weekSteppers, itemCountText],
+                  ),
+                ],
+              );
+            }
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [scopeButton, weekSteppers],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                itemCountText,
+              ],
+            );
+          },
         ),
         const SizedBox(height: 10),
-        if (agenda.isEmpty)
-          TaskspaceEmptyCard(
-            icon: Icons.event_available_outlined,
-            title: 'Nothing scheduled',
-            subtitle: agenda.isToday
-                ? 'No classes or tasks for today.'
-                : 'No classes or tasks on ${localizations.formatShortMonthDay(selectedDate)}.',
-          )
-        else ...[
-          for (final entry in agenda.classes) ...[
-            _ClassAgendaCard(
-              entry: entry,
-              inProgress:
-                  agenda.isToday &&
-                  entry.startMinutes <= snapshot.nowMinutes &&
-                  snapshot.nowMinutes < entry.endMinutes,
-            ),
-            const SizedBox(height: 10),
-          ],
-          for (final task in agenda.tasks) ...[
-            TaskListTile(
-              task: task,
-              now: snapshot.now,
-              dayRoleLabel: agenda.taskRoleOnDay(task)?.label,
-            ),
-            const SizedBox(height: 10),
-          ],
+        switch (scope) {
+          _AgendaScope.day => _DayAgendaBody(
+            agenda: dayAgenda,
+            snapshot: snapshot,
+            selectedDate: selectedDate,
+          ),
+          _AgendaScope.week => _WeekAgendaBody(
+            days: weekAgendas,
+            snapshot: snapshot,
+            onTapDay: onDrillIntoDay,
+          ),
+          _AgendaScope.monthTasks => _MonthTasksAgendaBody(
+            month: visibleMonth,
+            days: monthAgendas,
+            snapshot: snapshot,
+            onTapDay: onDrillIntoDay,
+          ),
+        },
+      ],
+    );
+  }
+}
+
+class _DayAgendaBody extends StatelessWidget {
+  const _DayAgendaBody({
+    required this.agenda,
+    required this.snapshot,
+    required this.selectedDate,
+  });
+
+  final PlannerDayAgenda agenda;
+  final PlannerSnapshot snapshot;
+  final DateTime selectedDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = MaterialLocalizations.of(context);
+    if (agenda.isEmpty) {
+      return TaskspaceEmptyCard(
+        icon: Icons.event_available_outlined,
+        title: 'Nothing scheduled',
+        subtitle: agenda.isToday
+            ? 'No classes or tasks for today.'
+            : 'No classes or tasks on ${localizations.formatShortMonthDay(selectedDate)}.',
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final entry in agenda.classes) ...[
+          _ClassAgendaCard(
+            entry: entry,
+            inProgress:
+                agenda.isToday &&
+                entry.startMinutes <= snapshot.nowMinutes &&
+                snapshot.nowMinutes < entry.endMinutes,
+          ),
+          const SizedBox(height: 10),
+        ],
+        for (final task in agenda.tasks) ...[
+          TaskListTile(
+            task: task,
+            now: snapshot.now,
+            dayRoleLabel: agenda.taskRoleOnDay(task)?.label,
+          ),
+          const SizedBox(height: 10),
         ],
       ],
+    );
+  }
+}
+
+class _WeekAgendaBody extends StatelessWidget {
+  const _WeekAgendaBody({
+    required this.days,
+    required this.snapshot,
+    required this.onTapDay,
+  });
+
+  final List<PlannerDayAgenda> days;
+  final PlannerSnapshot snapshot;
+  final ValueChanged<DateTime> onTapDay;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
+    final localizations = MaterialLocalizations.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final day in days) ...[
+          _AgendaDayGroupCard(
+            day: day,
+            snapshot: snapshot,
+            theme: theme,
+            tokens: tokens,
+            localizations: localizations,
+            showClasses: true,
+            onTapHeader: () => onTapDay(day.date),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+}
+
+class _MonthTasksAgendaBody extends StatelessWidget {
+  const _MonthTasksAgendaBody({
+    required this.month,
+    required this.days,
+    required this.snapshot,
+    required this.onTapDay,
+  });
+
+  final DateTime month;
+  final List<PlannerDayAgenda> days;
+  final PlannerSnapshot snapshot;
+  final ValueChanged<DateTime> onTapDay;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
+    final localizations = MaterialLocalizations.of(context);
+
+    if (days.isEmpty) {
+      return TaskspaceEmptyCard(
+        icon: Icons.event_available_outlined,
+        title: 'No tasks in ${localizations.formatMonthYear(month)}',
+        subtitle:
+            'Tap any date above to view classes or add a task for that day.',
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final day in days) ...[
+          _AgendaDayGroupCard(
+            day: day,
+            snapshot: snapshot,
+            theme: theme,
+            tokens: tokens,
+            localizations: localizations,
+            showClasses: false,
+            onTapHeader: () => onTapDay(day.date),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+}
+
+class _AgendaDayGroupCard extends StatelessWidget {
+  const _AgendaDayGroupCard({
+    required this.day,
+    required this.snapshot,
+    required this.theme,
+    required this.tokens,
+    required this.localizations,
+    required this.showClasses,
+    required this.onTapHeader,
+  });
+
+  final PlannerDayAgenda day;
+  final PlannerSnapshot snapshot;
+  final ThemeData theme;
+  final TaskspaceColors tokens;
+  final MaterialLocalizations localizations;
+  final bool showClasses;
+  final VoidCallback onTapHeader;
+
+  @override
+  Widget build(BuildContext context) {
+    final classes = showClasses ? day.classes : const <ClassScheduleEntry>[];
+    final total = classes.length + day.tasks.length;
+    final weekdayName = Weekday.fromIso(day.date.weekday).shortLabel;
+    final shortDate = localizations.formatShortMonthDay(day.date);
+
+    return TaskspaceCard(
+      padding: EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: total == 0 ? 10 : 12,
+      ),
+      borderColor: day.isToday
+          ? theme.colorScheme.primary.withValues(alpha: 0.45)
+          : tokens.cardBorder,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onTapHeader,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '$weekdayName, $shortDate',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: day.isToday
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurface,
+                          ),
+                        ),
+                        if (day.isToday)
+                          StatusPill(
+                            label: 'TODAY',
+                            backgroundColor: theme.colorScheme.primary,
+                            foregroundColor: theme.colorScheme.onPrimary,
+                          ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    total == 0
+                        ? 'Free'
+                        : '$total ${total == 1 ? 'item' : 'items'}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (total > 0) ...[
+            const SizedBox(height: 8),
+            for (var i = 0; i < classes.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              _CompactWeekClassRow(
+                entry: classes[i],
+                inProgress:
+                    day.isToday &&
+                    classes[i].startMinutes <= snapshot.nowMinutes &&
+                    snapshot.nowMinutes < classes[i].endMinutes,
+              ),
+            ],
+            if (classes.isNotEmpty && day.tasks.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Divider(),
+              ),
+            for (var i = 0; i < day.tasks.length; i++) ...[
+              if (i > 0) const Divider(height: 1),
+              TaskListTile(
+                task: day.tasks[i],
+                now: snapshot.now,
+                embedded: true,
+                dayRoleLabel: day.taskRoleOnDay(day.tasks[i])?.label,
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CompactWeekClassRow extends StatelessWidget {
+  const _CompactWeekClassRow({required this.entry, required this.inProgress});
+
+  final ClassScheduleEntry entry;
+  final bool inProgress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
+    final accent = tokens.subjectColor(entry.subjectId);
+    final timeRange = formatScheduleTimeRange(
+      context,
+      entry.startMinutes,
+      entry.endMinutes,
+    );
+
+    return Material(
+      color: inProgress ? tokens.activeHighlightBg : tokens.subtleSurface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.push('/schedule/${entry.id}/edit'),
+        child: IntrinsicHeight(
+          child: Row(
+            children: [
+              Container(width: 4, color: accent),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              entry.subjectName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall,
+                            ),
+                          ),
+                          if (inProgress) ...[
+                            const SizedBox(width: 8),
+                            StatusPill(
+                              label: 'NOW',
+                              backgroundColor: theme.colorScheme.primary,
+                              foregroundColor: theme.colorScheme.onPrimary,
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        entry.location.isEmpty
+                            ? timeRange
+                            : '$timeRange · ${entry.location}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -481,12 +1179,14 @@ class _MonthCalendarGrid extends StatelessWidget {
   const _MonthCalendarGrid({
     required this.visibleMonth,
     required this.selectedDate,
+    required this.scope,
     required this.snapshot,
     required this.onSelectDate,
   });
 
   final DateTime visibleMonth;
   final DateTime selectedDate;
+  final _AgendaScope scope;
   final PlannerSnapshot snapshot;
   final ValueChanged<DateTime> onSelectDate;
 
@@ -497,6 +1197,9 @@ class _MonthCalendarGrid extends StatelessWidget {
     final theme = Theme.of(context);
     final localizations = MaterialLocalizations.of(context);
     final days = monthCalendarDays(visibleMonth);
+    final activeWeekStart = startOfWeek(selectedDate);
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final cellHeight = 38 * textScale.clamp(1.0, 1.35);
 
     return Column(
       children: [
@@ -520,11 +1223,11 @@ class _MonthCalendarGrid extends StatelessWidget {
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 7,
             mainAxisSpacing: 2,
-            crossAxisSpacing: 4,
-            mainAxisExtent: 38,
+            crossAxisSpacing: 2,
+            mainAxisExtent: cellHeight,
           ),
           itemCount: days.length,
           itemBuilder: (context, index) {
@@ -532,24 +1235,64 @@ class _MonthCalendarGrid extends StatelessWidget {
             final inMonth =
                 date.month == visibleMonth.month &&
                 date.year == visibleMonth.year;
-            final selected = date == selectedDate;
+            final isSelectedDay =
+                scope == _AgendaScope.day && date == selectedDate;
+            final inActiveWeek =
+                scope == _AgendaScope.week &&
+                startOfWeek(date) == activeWeekStart;
+            final isMonthAnchor =
+                scope == _AgendaScope.monthTasks && date == selectedDate;
             final isToday = date == snapshot.today;
             final markers = snapshot.markersFor(date);
 
+            final Color bgColor;
+            if (isSelectedDay) {
+              bgColor = theme.colorScheme.primary;
+            } else if (isToday) {
+              bgColor = theme.colorScheme.primaryContainer;
+            } else if (inActiveWeek) {
+              bgColor = theme.colorScheme.primaryContainer.withValues(
+                alpha: 0.42,
+              );
+            } else {
+              bgColor = Colors.transparent;
+            }
+
+            final BorderSide borderSide = isMonthAnchor && !isToday
+                ? BorderSide(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.45),
+                  )
+                : BorderSide.none;
+
+            final BorderRadius cellRadius =
+                inActiveWeek && !isSelectedDay && !isToday
+                ? BorderRadius.horizontal(
+                    left: date.weekday == DateTime.monday
+                        ? const Radius.circular(10)
+                        : Radius.zero,
+                    right: date.weekday == DateTime.sunday
+                        ? const Radius.circular(10)
+                        : Radius.zero,
+                  )
+                : BorderRadius.circular(10);
+
             return Semantics(
               button: true,
-              selected: selected,
+              selected: isSelectedDay,
               label: _daySemanticsLabel(localizations, date, markers, isToday),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onSelectDate(date);
+              },
               child: ExcludeSemantics(
                 child: Material(
-                  color: selected
-                      ? theme.colorScheme.primary
-                      : (isToday
-                            ? theme.colorScheme.primaryContainer
-                            : Colors.transparent),
-                  borderRadius: BorderRadius.circular(10),
+                  color: bgColor,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: cellRadius,
+                    side: borderSide,
+                  ),
+                  clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
                     onTap: () {
                       HapticFeedback.selectionClick();
                       onSelectDate(date);
@@ -559,7 +1302,7 @@ class _MonthCalendarGrid extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 4,
-                          vertical: 3,
+                          vertical: 2,
                         ),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -567,13 +1310,15 @@ class _MonthCalendarGrid extends StatelessWidget {
                             Text(
                               '${date.day}',
                               style: theme.textTheme.bodyMedium?.copyWith(
-                                color: selected
+                                color: isSelectedDay
                                     ? theme.colorScheme.onPrimary
+                                    : isToday
+                                    ? theme.colorScheme.primary
                                     : inMonth
                                     ? theme.colorScheme.onSurface
                                     : theme.colorScheme.onSurfaceVariant
                                           .withValues(alpha: 0.42),
-                                fontWeight: selected || isToday
+                                fontWeight: isSelectedDay || isToday
                                     ? FontWeight.w700
                                     : FontWeight.w400,
                                 fontFeatures: const [
@@ -584,7 +1329,7 @@ class _MonthCalendarGrid extends StatelessWidget {
                             const SizedBox(height: 2),
                             _DayMarkersRow(
                               markers: markers,
-                              selected: selected,
+                              selected: isSelectedDay,
                             ),
                           ],
                         ),
@@ -810,6 +1555,7 @@ class _WeekStripCell extends StatelessWidget {
     required this.date,
     required this.letter,
     required this.isSelected,
+    required this.isWeekHighlighted,
     required this.isToday,
     required this.markers,
     required this.onTap,
@@ -818,6 +1564,7 @@ class _WeekStripCell extends StatelessWidget {
   final DateTime date;
   final String letter;
   final bool isSelected;
+  final bool isWeekHighlighted;
   final bool isToday;
   final PlannerDayMarkers markers;
   final VoidCallback onTap;
@@ -829,7 +1576,11 @@ class _WeekStripCell extends StatelessWidget {
     final localizations = MaterialLocalizations.of(context);
     final bg = isSelected
         ? theme.colorScheme.primary
-        : (isToday ? theme.colorScheme.primaryContainer : tokens.subtleSurface);
+        : isToday
+        ? theme.colorScheme.primaryContainer
+        : isWeekHighlighted
+        ? theme.colorScheme.primaryContainer.withValues(alpha: 0.35)
+        : tokens.subtleSurface;
     final fg = isSelected
         ? theme.colorScheme.onPrimary
         : (isToday ? theme.colorScheme.primary : theme.colorScheme.onSurface);
@@ -838,6 +1589,7 @@ class _WeekStripCell extends StatelessWidget {
       button: true,
       selected: isSelected,
       label: _daySemanticsLabel(localizations, date, markers, isToday),
+      onTap: onTap,
       child: ExcludeSemantics(
         child: Material(
           color: bg,

@@ -59,7 +59,7 @@ void main() {
     expect(find.widgetWithText(AppBar, 'Schedule'), findsOneWidget);
     expect(find.text('Calendar'), findsOneWidget);
     expect(find.text('Classes'), findsOneWidget);
-    expect(find.text('Nothing scheduled'), findsOneWidget);
+    expect(find.text('This week'), findsOneWidget);
 
     await tester.tap(
       find.descendant(

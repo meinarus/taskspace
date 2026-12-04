@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -206,6 +208,14 @@ void main() {
         sameDayAgenda.taskRoleOnDay(dueAndPlannedSameDay),
         PlannerDayTaskRole.dueAndPlanned,
       );
+
+      final novMonthTasks = snapshot.monthTaskAgendas(DateTime(2026, 11));
+      expect(novMonthTasks.map((d) => d.date), [
+        DateTime(2026, 11, 22),
+        DateTime(2026, 11, 25),
+        DateTime(2026, 11, 26),
+      ]);
+      expect(novMonthTasks.every((d) => d.classes.isEmpty), isTrue);
     });
   });
 
@@ -241,6 +251,10 @@ void main() {
       required DateTime now,
       bool largeText = false,
     }) async {
+      if (largeText) {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -254,12 +268,7 @@ void main() {
             reminderSchedulerProvider.overrideWithValue(reminderScheduler),
             homeClockProvider.overrideWithValue(() => now),
           ],
-          child: largeText
-              ? const MediaQuery(
-                  data: MediaQueryData(textScaler: TextScaler.linear(2)),
-                  child: TaskspaceApp(),
-                )
-              : const TaskspaceApp(),
+          child: const TaskspaceApp(),
         ),
       );
       await tester.pumpAndSettle();
@@ -273,7 +282,7 @@ void main() {
     }
 
     testWidgets(
-      'Inline Calendar Month and Week views display tasks and classes by date and add prefilled tasks',
+      'Calendar opens on This week, drills into Day, switches to Month tasks, collapses to strip, and adds prefilled tasks',
       (tester) async {
         final now = DateTime(2026, 11, 23, 9, 30); // Monday
         final mathId = await organization.create(
@@ -334,42 +343,85 @@ void main() {
 
         await launchPlanner(tester, now: now);
 
-        // Inline Month Calendar is shown by default with Today (Monday Nov 23) selected.
+        // Opens on inline Month calendar with "This week" agenda scope by default.
         expect(find.text('November 2026'), findsOneWidget);
         expect(find.text('Calendar'), findsOneWidget);
         expect(find.text('Classes'), findsOneWidget);
-        expect(find.text('TODAY'), findsOneWidget);
+        expect(find.text('This week'), findsOneWidget);
+
+        // Step directly to next week in 1 tap while keeping the Month grid open.
+        await tester.tap(find.byTooltip('Next week'));
+        await tester.pumpAndSettle();
+        expect(find.text('Nov 30 – Dec 6'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('December Essay'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.text('December Essay'), findsOneWidget);
+
+        // Step back to This week.
+        final listScrollable = find
+            .descendant(
+              of: find.byKey(const ValueKey('schedule-calendar-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final prevWeek = find.byTooltip('Previous week');
+        await tester.scrollUntilVisible(
+          prevWeek,
+          -200,
+          scrollable: listScrollable,
+        );
+        await tester.ensureVisible(prevWeek);
+        await tester.pumpAndSettle();
+        await tester.tap(prevWeek);
+        await tester.pumpAndSettle();
+        expect(find.text('This week'), findsOneWidget);
+
+        // Full Mon-Sun week shows both Monday and Wednesday items.
         await tester.scrollUntilVisible(
           find.text('Submit Problem Set 4'),
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: find.byType(Scrollable).last,
         );
         expect(find.text('Discrete Math'), findsWidgets);
         expect(find.text('NOW'), findsOneWidget);
         expect(find.text('Submit Problem Set 4'), findsOneWidget);
-        expect(find.text('Read Kernel Chapter'), findsNothing);
+        await tester.scrollUntilVisible(
+          find.text('Read Kernel Chapter'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.text('Operating Systems'), findsWidgets);
+        expect(find.text('Read Kernel Chapter'), findsOneWidget);
 
-        // Scroll back up to Month grid and tap Nov 25 directly.
+        // Scroll back up to Month grid and tap Nov 25 to switch to Day scope.
         await tester.scrollUntilVisible(
           find.text('November 2026'),
           -200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: find.byType(Scrollable).last,
         );
-        await tester.tap(
-          find.descendant(of: find.byType(GridView), matching: find.text('25')),
+        final nov25 = find.descendant(
+          of: find.byType(GridView),
+          matching: find.text('25'),
         );
+        await tester.ensureVisible(nov25);
         await tester.pumpAndSettle();
+        await tester.tap(nov25);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Wed, Nov 25'), findsOneWidget);
+        expect(find.text('Submit Problem Set 4'), findsNothing);
         await tester.scrollUntilVisible(
           find.text('Planned Essay Draft'),
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: find.byType(Scrollable).last,
         );
-        expect(find.text('Operating Systems'), findsWidgets);
         expect(find.text('Read Kernel Chapter'), findsOneWidget);
         expect(find.text('Planned Essay Draft'), findsOneWidget);
         expect(find.text('Due'), findsWidgets);
         expect(find.text('Planned'), findsOneWidget);
-        expect(find.text('Submit Problem Set 4'), findsNothing);
 
         // Toggle task completion inline from Schedule.
         final checkboxFinder = find.bySemanticsLabel(
@@ -407,78 +459,116 @@ void main() {
         await tester.scrollUntilVisible(
           find.text('Prep Wed Lab'),
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: find.byType(Scrollable).last,
         );
         expect(find.text('Prep Wed Lab'), findsOneWidget);
 
-        // Page to December inline and select Dec 2.
+        // Open the tappable agenda scope sheet and switch to Month tasks.
+        final scopeButton = find.byKey(
+          const ValueKey('schedule-agenda-scope-button'),
+        );
+        await tester.scrollUntilVisible(
+          scopeButton,
+          -200,
+          scrollable: listScrollable,
+        );
+        await tester.ensureVisible(scopeButton);
+        await tester.pumpAndSettle();
+        await tester.tap(scopeButton);
+        await tester.pumpAndSettle();
+        expect(find.text('Agenda view'), findsOneWidget);
+        await tester.tap(find.text('Month tasks'));
+        await tester.pumpAndSettle();
+        expect(find.text('November 2026 tasks'), findsOneWidget);
+        // Month tasks always shows the month grid (no week-strip toggle), and
+        // hides the Today button while viewing the current month even though
+        // the date anchor was Nov 25.
+        expect(
+          find.byKey(const ValueKey('schedule-calendar-collapse')),
+          findsNothing,
+        );
+        expect(find.widgetWithText(TextButton, 'Today'), findsNothing);
+        // Repeating classes are omitted in Month tasks view.
+        expect(find.text('Room 101'), findsNothing);
+        expect(find.text('NOW'), findsNothing);
+
+        // Page to December -> Month tasks updates automatically to December Essay
+        // and Today button appears because visible month != current month.
         final nextMonth = find.byTooltip('Next month');
         await tester.scrollUntilVisible(
           nextMonth,
           -200,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: listScrollable,
         );
         await tester.ensureVisible(nextMonth);
         await tester.pumpAndSettle();
         await tester.tap(nextMonth);
         await tester.pumpAndSettle();
         expect(find.text('December 2026'), findsOneWidget);
-        final dec2 = find
-            .descendant(of: find.byType(GridView), matching: find.text('2'))
-            .first;
-        await tester.ensureVisible(dec2);
-        await tester.pumpAndSettle();
-        await tester.tap(dec2);
-        await tester.pumpAndSettle();
+        expect(find.text('December 2026 tasks'), findsOneWidget);
+        expect(find.widgetWithText(TextButton, 'Today'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('December Essay'),
           200,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: listScrollable,
         );
         expect(find.text('December Essay'), findsOneWidget);
 
+        // Switch back to Week, collapse to week strip, then verify Month tasks
+        // temporarily opens the month grid and restores the strip on exit.
+        await tester.scrollUntilVisible(
+          scopeButton,
+          -200,
+          scrollable: listScrollable,
+        );
+        await tester.ensureVisible(scopeButton);
+        await tester.pumpAndSettle();
+        await tester.tap(scopeButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Week'));
+        await tester.pumpAndSettle();
+
+        final collapseBtn = find.text('Show week strip');
+        await tester.scrollUntilVisible(
+          collapseBtn,
+          -200,
+          scrollable: listScrollable,
+        );
+        await tester.ensureVisible(collapseBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(collapseBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('Nov 30 – Dec 6, 2026'), findsOneWidget);
+        expect(find.text('Show month grid'), findsOneWidget);
+
+        // Entering Month tasks while collapsed temporarily shows the month grid.
+        await tester.ensureVisible(scopeButton);
+        await tester.pumpAndSettle();
+        await tester.tap(scopeButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Month tasks'));
+        await tester.pumpAndSettle();
+        expect(find.text('December 2026'), findsOneWidget);
+        expect(find.text('Show month grid'), findsNothing);
+
+        // Leaving Month tasks restores the collapsed week strip preference.
+        await tester.ensureVisible(scopeButton);
+        await tester.pumpAndSettle();
+        await tester.tap(scopeButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Week'));
+        await tester.pumpAndSettle();
+        expect(find.text('Nov 30 – Dec 6, 2026'), findsOneWidget);
+        expect(find.text('Show month grid'), findsOneWidget);
+
         // Jump back to Today.
         final todayButton = find.widgetWithText(TextButton, 'Today');
-        await tester.scrollUntilVisible(
-          todayButton,
-          -200,
-          scrollable: find.byType(Scrollable).last,
-        );
         await tester.ensureVisible(todayButton);
         await tester.pumpAndSettle();
         await tester.tap(todayButton);
         await tester.pumpAndSettle();
-        expect(find.text('November 2026'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Submit Problem Set 4'),
-          200,
-          scrollable: find.byType(Scrollable).last,
-        );
-        expect(find.text('Submit Problem Set 4'), findsOneWidget);
-
-        // Switch inline Calendar to Week mode and navigate to Next week.
-        final weekChip = find.widgetWithText(ChoiceChip, 'Week');
-        await tester.scrollUntilVisible(
-          weekChip,
-          -200,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tester.ensureVisible(weekChip);
-        await tester.pumpAndSettle();
-        await tester.tap(weekChip);
-        await tester.pumpAndSettle();
         expect(find.text('Nov 23 – Nov 29, 2026'), findsOneWidget);
-        expect(find.text('Submit Problem Set 4'), findsOneWidget);
-
-        final nextWeek = find.byTooltip('Next week');
-        await tester.ensureVisible(nextWeek);
-        await tester.pumpAndSettle();
-        await tester.tap(nextWeek);
-        await tester.pumpAndSettle();
-        expect(find.text('Nov 30 – Dec 6, 2026'), findsOneWidget);
-        await tester.tap(find.text('2'));
-        await tester.pumpAndSettle();
-        expect(find.text('December Essay'), findsOneWidget);
+        expect(find.widgetWithText(TextButton, 'Today'), findsNothing);
       },
     );
 
@@ -514,28 +604,85 @@ void main() {
         ),
       );
 
-      await launchPlanner(tester, now: now, largeText: true);
-      expect(find.text('November 2026'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      final semanticsHandle = tester.ensureSemantics();
+      try {
+        await launchPlanner(tester, now: now, largeText: true);
+        expect(find.text('November 2026'), findsOneWidget);
+        expect(tester.takeException(), isNull);
 
+        // Verify day cells expose screen-reader tap action semantics.
+        final todaySemantics = tester.getSemantics(
+          find.bySemanticsLabel(RegExp('Nov 23.*today')),
+        );
+        expect(
+          todaySemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+      } finally {
+        semanticsHandle.dispose();
+      }
+
+      // Exercise scope bottom sheet at 2.0x text scale on 320px width.
+      final calendarScrollable = find
+          .descendant(
+            of: find.byKey(const ValueKey('schedule-calendar-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final scopeButton = find.byKey(
+        const ValueKey('schedule-agenda-scope-button'),
+      );
       await tester.scrollUntilVisible(
-        find.text('Finish Milestone Planning Document'),
+        scopeButton,
         150,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: calendarScrollable,
       );
-      expect(find.text('Finish Milestone Planning Document'), findsOneWidget);
+      await tester.ensureVisible(scopeButton);
+      await tester.pumpAndSettle();
+      await tester.tap(scopeButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Agenda view'), findsOneWidget);
+      final monthTasksOption = find.text('Month tasks');
+      await tester.ensureVisible(monthTasksOption);
+      await tester.pumpAndSettle();
+      await tester.tap(monthTasksOption);
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      final weekChip = find.widgetWithText(ChoiceChip, 'Week');
+      // Exercise calendar collapse toggle on narrow screen (available in Week/Day).
       await tester.scrollUntilVisible(
-        weekChip,
-        -200,
-        scrollable: find.byType(Scrollable).last,
+        scopeButton,
+        150,
+        scrollable: calendarScrollable,
       );
-      await tester.ensureVisible(weekChip);
+      await tester.ensureVisible(scopeButton);
       await tester.pumpAndSettle();
-      await tester.tap(weekChip);
+      await tester.tap(scopeButton);
       await tester.pumpAndSettle();
+      final selectedDayOption = find.text('Selected day');
+      await tester.ensureVisible(selectedDayOption);
+      await tester.pumpAndSettle();
+      await tester.tap(selectedDayOption);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final collapseBtn = find.text('Show week strip');
+      await tester.scrollUntilVisible(
+        collapseBtn,
+        -200,
+        scrollable: calendarScrollable,
+      );
+      await tester.ensureVisible(collapseBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(collapseBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Show month grid'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Nov 23 – Nov 29, 2026'),
+        -200,
+        scrollable: calendarScrollable,
+      );
+      expect(find.text('Nov 23 – Nov 29, 2026'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

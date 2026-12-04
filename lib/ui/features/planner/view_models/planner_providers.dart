@@ -133,6 +133,24 @@ class PlannerSnapshot {
     ]);
   }
 
+  List<PlannerDayAgenda> monthTaskAgendas(DateTime month) {
+    final dates =
+        _tasksByDate.keys
+            .where((day) => day.year == month.year && day.month == month.month)
+            .toList()
+          ..sort();
+    return List.unmodifiable([
+      for (final day in dates)
+        if (_tasksByDate[day] case final tasks? when tasks.isNotEmpty)
+          PlannerDayAgenda(
+            date: day,
+            isToday: day == today,
+            classes: const [],
+            tasks: tasks,
+          ),
+    ]);
+  }
+
   PlannerDayMarkers markersFor(DateTime date) {
     final target = normalizeDate(date);
     final classes = _classesByWeekday[Weekday.fromIso(target.weekday)];
