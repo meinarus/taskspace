@@ -58,7 +58,6 @@ class HomeOverviewData {
     this.todayDueTasks = const [],
     this.futureUpcomingTasks = const [],
     this.todayDoTasks = const [],
-    this.upcomingDoTasks = const [],
     this.todayTimeline = const [],
   });
 
@@ -69,14 +68,30 @@ class HomeOverviewData {
   final List<PlannerTask> todayDueTasks;
   final List<PlannerTask> futureUpcomingTasks;
   final List<PlannerTask> todayDoTasks;
-  final List<PlannerTask> upcomingDoTasks;
   final List<HomeTimelineItem> todayTimeline;
 
   int get nowMinutes => now.hour * 60 + now.minute;
 }
 
-bool _isSameDay(DateTime a, DateTime b) =>
+bool isSameLocalDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
+
+bool isTaskOverdue(PlannerTask task, DateTime now) =>
+    !task.isCompleted && task.dueAt != null && task.dueAt!.isBefore(now);
+
+bool isTaskDueTodayRemaining(PlannerTask task, DateTime now) =>
+    !task.isCompleted &&
+    task.dueAt != null &&
+    !task.dueAt!.isBefore(now) &&
+    isSameLocalDay(task.dueAt!, now);
+
+bool isTaskFutureUpcoming(PlannerTask task, DateTime now, {int days = 7}) {
+  if (task.isCompleted || task.dueAt == null) return false;
+  final tomorrowStart = DateTime(now.year, now.month, now.day + 1);
+  final windowEndExclusive = DateTime(now.year, now.month, now.day + 1 + days);
+  return !task.dueAt!.isBefore(tomorrowStart) &&
+      task.dueAt!.isBefore(windowEndExclusive);
+}
 
 HomeOverviewData buildHomeOverview({
   required List<PlannerTask> tasks,
@@ -102,48 +117,20 @@ HomeOverviewData buildHomeOverview({
     return a.id.compareTo(b.id);
   }
 
-  final overdueTasks =
+  final overdueTasks = tasks.where((task) => isTaskOverdue(task, now)).toList()
+    ..sort(compareTasksByDue);
+
+  final upcomingDays = upcomingWindow.inDays;
+  final todayDueTasks =
+      tasks.where((task) => isTaskDueTodayRemaining(task, now)).toList()
+        ..sort(compareTasksByDue);
+  final futureUpcomingTasks =
       tasks
-          .where(
-            (task) =>
-                !task.isCompleted &&
-                task.dueAt != null &&
-                task.dueAt!.isBefore(now),
-          )
+          .where((task) => isTaskFutureUpcoming(task, now, days: upcomingDays))
           .toList()
         ..sort(compareTasksByDue);
-
-  final todayStart = DateTime(now.year, now.month, now.day);
-  final windowEndDate = todayStart.add(upcomingWindow);
-  final windowEnd = DateTime(
-    windowEndDate.year,
-    windowEndDate.month,
-    windowEndDate.day,
-    23,
-    59,
-    59,
-    999,
-  );
-  final upcomingTasks =
-      tasks
-          .where(
-            (task) =>
-                !task.isCompleted &&
-                task.dueAt != null &&
-                !task.dueAt!.isBefore(now) &&
-                !task.dueAt!.isAfter(windowEnd),
-          )
-          .toList()
-        ..sort(compareTasksByDue);
-
-  final todayDueTasks = [
-    for (final task in upcomingTasks)
-      if (_isSameDay(task.dueAt!, now)) task,
-  ];
-  final futureUpcomingTasks = [
-    for (final task in upcomingTasks)
-      if (!_isSameDay(task.dueAt!, now)) task,
-  ];
+  final upcomingTasks = [...todayDueTasks, ...futureUpcomingTasks]
+    ..sort(compareTasksByDue);
 
   final shownIds = <int>{
     for (final task in overdueTasks) task.id,
@@ -157,33 +144,13 @@ HomeOverviewData buildHomeOverview({
                 !task.isCompleted &&
                 !shownIds.contains(task.id) &&
                 task.doAt != null &&
-                _isSameDay(task.doAt!, now),
+                isSameLocalDay(task.doAt!, now),
           )
           .toList()
         ..sort((a, b) {
           final priority = b.priority.index.compareTo(a.priority.index);
           if (priority != 0) return priority;
           return a.id.compareTo(b.id);
-        });
-  for (final task in todayDoTasks) {
-    shownIds.add(task.id);
-  }
-
-  final upcomingDoTasks =
-      tasks
-          .where(
-            (task) =>
-                !task.isCompleted &&
-                !shownIds.contains(task.id) &&
-                task.doAt != null &&
-                task.doAt!.isAfter(todayStart) &&
-                !task.doAt!.isAfter(windowEnd),
-          )
-          .toList()
-        ..sort((a, b) {
-          final cmp = a.doAt!.compareTo(b.doAt!);
-          if (cmp != 0) return cmp;
-          return b.priority.index.compareTo(a.priority.index);
         });
 
   final timeline =
@@ -205,7 +172,6 @@ HomeOverviewData buildHomeOverview({
     todayDueTasks: List.unmodifiable(todayDueTasks),
     futureUpcomingTasks: List.unmodifiable(futureUpcomingTasks),
     todayDoTasks: List.unmodifiable(todayDoTasks),
-    upcomingDoTasks: List.unmodifiable(upcomingDoTasks),
     todayTimeline: List.unmodifiable(timeline),
   );
 }

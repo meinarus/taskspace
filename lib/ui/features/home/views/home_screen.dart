@@ -13,7 +13,7 @@ import '../../organization/view_models/organization_providers.dart';
 import '../../schedule/view_models/schedule_providers.dart';
 import '../../schedule/views/schedule_format.dart';
 import '../../tasks/view_models/task_providers.dart';
-import '../../tasks/views/task_format.dart';
+import '../../tasks/views/task_list_tile.dart';
 import '../../tasks/views/task_quick_add_sheet.dart';
 import '../view_models/home_overview_providers.dart';
 
@@ -72,6 +72,7 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
+      appBar: AppBar(title: const Text('Today')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -101,25 +102,18 @@ class HomeScreen extends ConsumerWidget {
                 final upcomingCount = data.futureUpcomingTasks.length;
 
                 return ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 36),
                   children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Today', style: theme.textTheme.headlineSmall),
-                          const SizedBox(height: 2),
-                          Text(
-                            localizations.formatFullDate(data.now),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        localizations.formatFullDate(data.now),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     TaskspaceCard(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -137,7 +131,10 @@ class HomeScreen extends ConsumerWidget {
                                 onTap: () {
                                   ref
                                       .read(tasksFilterIntentProvider.notifier)
-                                      .request(TasksQuickFilter.dueSoon);
+                                      .request(
+                                        TasksQuickFilter.today,
+                                        referenceNow: data.now,
+                                      );
                                   context.go('/tasks');
                                 },
                               ),
@@ -152,7 +149,10 @@ class HomeScreen extends ConsumerWidget {
                                         .read(
                                           tasksFilterIntentProvider.notifier,
                                         )
-                                        .request(TasksQuickFilter.overdue);
+                                        .request(
+                                          TasksQuickFilter.overdue,
+                                          referenceNow: data.now,
+                                        );
                                     context.go('/tasks');
                                   },
                                 ),
@@ -165,7 +165,10 @@ class HomeScreen extends ConsumerWidget {
                                 onTap: () {
                                   ref
                                       .read(tasksFilterIntentProvider.notifier)
-                                      .request(TasksQuickFilter.upcoming);
+                                      .request(
+                                        TasksQuickFilter.upcoming,
+                                        referenceNow: data.now,
+                                      );
                                   context.go('/tasks');
                                 },
                               ),
@@ -213,12 +216,25 @@ class HomeScreen extends ConsumerWidget {
                         accentColor: theme.colorScheme.error,
                       ),
                       const SizedBox(height: 10),
-                      _HomeTaskCardGroup(
-                        tasks: data.overdueTasks,
-                        catalog: catalog,
-                        now: data.now,
-                        isOverdue: true,
-                        onToggle: (task) => _toggleComplete(context, ref, task),
+                      TaskspaceCard(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(
+                          children: [
+                            for (
+                              var i = 0;
+                              i < data.overdueTasks.length;
+                              i++
+                            ) ...[
+                              if (i > 0)
+                                const Divider(indent: 52, endIndent: 16),
+                              TaskListTile(
+                                task: data.overdueTasks[i],
+                                now: data.now,
+                                embedded: true,
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ],
                     const SizedBox(height: 22),
@@ -232,7 +248,7 @@ class HomeScreen extends ConsumerWidget {
                               .request(ScheduleTabMode.today);
                           context.go('/schedule');
                         },
-                        child: const Text('Schedule'),
+                        child: const Text('Calendar'),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -240,7 +256,7 @@ class HomeScreen extends ConsumerWidget {
                       TaskspaceCard(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
-                          vertical: 20,
+                          vertical: 18,
                         ),
                         child: Row(
                           children: [
@@ -257,6 +273,16 @@ class HomeScreen extends ConsumerWidget {
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
+                            ),
+                            const SizedBox(width: 8),
+                            TextButton(
+                              onPressed: () {
+                                ref
+                                    .read(scheduleTabIntentProvider.notifier)
+                                    .request(ScheduleTabMode.today);
+                                context.go('/schedule');
+                              },
+                              child: const Text('View calendar'),
                             ),
                           ],
                         ),
@@ -288,56 +314,6 @@ class HomeScreen extends ConsumerWidget {
                             ],
                           ),
                         ),
-                      ),
-                    if (data.upcomingDoTasks.isNotEmpty) ...[
-                      const SizedBox(height: 22),
-                      SectionHeading(
-                        title: 'Planned to do',
-                        count: data.upcomingDoTasks.length,
-                      ),
-                      const SizedBox(height: 10),
-                      _HomeTaskCardGroup(
-                        tasks: data.upcomingDoTasks,
-                        catalog: catalog,
-                        now: data.now,
-                        showDoDate: true,
-                        onToggle: (task) => _toggleComplete(context, ref, task),
-                      ),
-                    ],
-                    const SizedBox(height: 22),
-                    SectionHeading(
-                      title: 'Upcoming',
-                      count: data.futureUpcomingTasks.length,
-                      trailing: TextButton(
-                        onPressed: () {
-                          ref
-                              .read(tasksFilterIntentProvider.notifier)
-                              .request(TasksQuickFilter.all);
-                          context.go('/tasks');
-                        },
-                        child: const Text('All tasks'),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    if (data.futureUpcomingTasks.isEmpty)
-                      TaskspaceCard(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 20,
-                        ),
-                        child: Text(
-                          'No upcoming deadlines in the next 7 days.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      )
-                    else
-                      _HomeTaskCardGroup(
-                        tasks: data.futureUpcomingTasks,
-                        catalog: catalog,
-                        now: data.now,
-                        onToggle: (task) => _toggleComplete(context, ref, task),
                       ),
                   ],
                 );
@@ -679,141 +655,6 @@ class _TimelineTaskCard extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HomeTaskCardGroup extends StatelessWidget {
-  const _HomeTaskCardGroup({
-    required this.tasks,
-    required this.catalog,
-    required this.now,
-    required this.onToggle,
-    this.isOverdue = false,
-    this.showDoDate = false,
-  });
-
-  final List<PlannerTask> tasks;
-  final OrganizationCatalog catalog;
-  final DateTime now;
-  final ValueChanged<PlannerTask> onToggle;
-  final bool isOverdue;
-  final bool showDoDate;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final localizations = MaterialLocalizations.of(context);
-
-    return TaskspaceCard(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        children: [
-          for (var i = 0; i < tasks.length; i++) ...[
-            if (i > 0) const Divider(indent: 52, endIndent: 16),
-            _HomeTaskRow(
-              task: tasks[i],
-              subjectName: catalog.nameOf(
-                OrganizationKind.subject,
-                tasks[i].subjectId,
-              ),
-              dateText: showDoDate && tasks[i].doAt != null
-                  ? 'Do ${localizations.formatShortMonthDay(tasks[i].doAt!)}'
-                  : formatDeadline(context, tasks[i].dueAt),
-              isOverdue: isOverdue,
-              theme: theme,
-              onToggle: () => onToggle(tasks[i]),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _HomeTaskRow extends StatelessWidget {
-  const _HomeTaskRow({
-    required this.task,
-    required this.subjectName,
-    required this.dateText,
-    required this.isOverdue,
-    required this.theme,
-    required this.onToggle,
-  });
-
-  final PlannerTask task;
-  final String? subjectName;
-  final String dateText;
-  final bool isOverdue;
-  final ThemeData theme;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () => context.push('/tasks/${task.id}'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Checkbox(
-              value: task.isCompleted,
-              semanticLabel: 'Complete ${task.title}',
-              visualDensity: VisualDensity.compact,
-              onChanged: (_) => onToggle(),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          task.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      PriorityPill(priority: task.priority),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (subjectName != null)
-                        SubjectChip(
-                          name: subjectName!,
-                          subjectId: task.subjectId,
-                        ),
-                      Text(
-                        dateText,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: isOverdue
-                              ? theme.colorScheme.error
-                              : theme.colorScheme.onSurfaceVariant,
-                          fontWeight: isOverdue
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
             ),
           ],
         ),

@@ -29,6 +29,7 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
   TasksQuickFilter _quickFilter = TasksQuickFilter.all;
   TaskViewOptions _options = TaskViewOptions.defaults;
   final Set<String> _collapsedGroups = {};
+  DateTime? _intentReferenceNow;
 
   @override
   void initState() {
@@ -47,27 +48,39 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
     _applyIntent(intent);
   }
 
-  void _applyIntent(TasksQuickFilter intent) {
+  void _applyIntent(TasksTabIntent intent) {
+    _search.clear();
     setState(() {
-      switch (intent) {
+      _query = '';
+      _intentReferenceNow = intent.referenceNow;
+      _collapsedGroups.clear();
+      final preserved = TaskViewOptions(
+        groupBy: _options.groupBy,
+        sortBy: _options.sortBy,
+        ascending: _options.ascending,
+      );
+      switch (intent.filter) {
         case TasksQuickFilter.all:
           _quickFilter = TasksQuickFilter.all;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.all);
+          _options = preserved;
         case TasksQuickFilter.highPriority:
           _quickFilter = TasksQuickFilter.highPriority;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.all);
+          _options = preserved;
         case TasksQuickFilter.dueSoon:
           _quickFilter = TasksQuickFilter.dueSoon;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.all);
+          _options = preserved;
         case TasksQuickFilter.completed:
           _quickFilter = TasksQuickFilter.completed;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.all);
+          _options = preserved;
+        case TasksQuickFilter.today:
+          _quickFilter = TasksQuickFilter.all;
+          _options = preserved.copyWith(dateFilter: TaskDateFilter.today);
         case TasksQuickFilter.overdue:
           _quickFilter = TasksQuickFilter.all;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.overdue);
+          _options = preserved.copyWith(dateFilter: TaskDateFilter.overdue);
         case TasksQuickFilter.upcoming:
           _quickFilter = TasksQuickFilter.all;
-          _options = _options.copyWith(dateFilter: TaskDateFilter.upcoming);
+          _options = preserved.copyWith(dateFilter: TaskDateFilter.upcoming);
       }
     });
   }
@@ -107,9 +120,7 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
     DateTime now,
   ) {
     final trimmedQuery = _query.trim().toLowerCase();
-    final today = DateTime(now.year, now.month, now.day);
-    final dueSoonEnd = DateTime(now.year, now.month, now.day + 2, 23, 59, 59);
-    final upcomingEnd = DateTime(now.year, now.month, now.day + 7, 23, 59, 59);
+    final dueSoonEndExclusive = DateTime(now.year, now.month, now.day + 3);
 
     final filtered = source.where((task) {
       // Quick filter strip
@@ -123,10 +134,11 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
         case TasksQuickFilter.dueSoon:
           if (task.isCompleted ||
               task.dueAt == null ||
-              task.dueAt!.isAfter(dueSoonEnd)) {
+              !task.dueAt!.isBefore(dueSoonEndExclusive)) {
             return false;
           }
         case TasksQuickFilter.all:
+        case TasksQuickFilter.today:
         case TasksQuickFilter.overdue:
         case TasksQuickFilter.upcoming:
           if (task.isCompleted) return false;
@@ -166,21 +178,11 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
         case TaskDateFilter.all:
           break;
         case TaskDateFilter.overdue:
-          if (task.dueAt == null || !task.dueAt!.isBefore(now)) return false;
+          if (!isTaskOverdue(task, now)) return false;
         case TaskDateFilter.today:
-          final due = task.dueAt;
-          if (due == null ||
-              due.year != today.year ||
-              due.month != today.month ||
-              due.day != today.day) {
-            return false;
-          }
+          if (!isTaskDueTodayRemaining(task, now)) return false;
         case TaskDateFilter.upcoming:
-          if (task.dueAt == null ||
-              task.dueAt!.isBefore(now) ||
-              task.dueAt!.isAfter(upcomingEnd)) {
-            return false;
-          }
+          if (!isTaskFutureUpcoming(task, now)) return false;
         case TaskDateFilter.noDate:
           if (task.dueAt != null) return false;
       }
@@ -387,7 +389,7 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
 
     final theme = Theme.of(context);
     final tokens = TaskspaceColors.of(context);
-    final now = ref.watch(homeClockProvider)();
+    final now = _intentReferenceNow ?? ref.watch(homeClockProvider)();
     final group = widget.group;
     final catalog =
         ref.watch(organizationCatalogProvider).asData?.value ??
