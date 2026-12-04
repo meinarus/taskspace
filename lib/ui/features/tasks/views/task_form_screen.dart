@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/surface_widgets.dart';
 import '../../organization/view_models/organization_providers.dart';
 import '../../organization/views/task_organization_fields.dart';
+import '../../settings/view_models/settings_providers.dart';
 import '../view_models/task_providers.dart';
 import 'task_format.dart';
 
@@ -57,9 +58,10 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     _subjectId = widget.task?.subjectId;
     _folderId = widget.task?.folderId;
     _labelIds = {...?widget.task?.labelIds};
-    _reminderMinutesBefore = widget.task?.dueAt == null
-        ? null
-        : widget.task?.reminderMinutesBefore;
+    _reminderMinutesBefore = normalizeTaskReminderForDeadline(
+      _dueAt,
+      widget.task?.reminderMinutesBefore,
+    );
     _repeat = widget.task?.repeat;
     final group = widget.initialGroup;
     if (widget.task == null && group != null) {
@@ -156,7 +158,10 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
       labelIds: _labelIds
           .where((id) => catalog.nameOf(OrganizationKind.label, id) != null)
           .toList(),
-      reminderMinutesBefore: _dueAt == null ? null : _reminderMinutesBefore,
+      reminderMinutesBefore: normalizeTaskReminderForDeadline(
+        _dueAt,
+        _reminderMinutesBefore,
+      ),
       repeat: _canRepeat && _dueAt != null ? _repeat : null,
     );
     final actions = ref.read(taskActionsProvider.notifier);
@@ -183,6 +188,14 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     final saving = saveState.isLoading;
     final organizationReady =
         ref.watch(organizationCatalogProvider).asData != null;
+    final prefs = ref.watch(appPreferencesProvider);
+    final defaultReminderLabel = prefs.defaultTaskReminderMinutes == null
+        ? 'Default (Manual only)'
+        : 'Default (${formatReminderOffset(prefs.defaultTaskReminderMinutes)})';
+    final effectiveReminderValue = normalizeTaskReminderForDeadline(
+      _dueAt,
+      _reminderMinutesBefore,
+    );
 
     return PopScope(
       canPop: !saving,
@@ -329,7 +342,11 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                                               ? null
                                               : () => setState(() {
                                                   _dueAt = null;
-                                                  _reminderMinutesBefore = null;
+                                                  _reminderMinutesBefore =
+                                                      normalizeTaskReminderForDeadline(
+                                                        null,
+                                                        _reminderMinutesBefore,
+                                                      );
                                                   _repeat = null;
                                                 }),
                                           child: const Text('Remove deadline'),
@@ -388,15 +405,17 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                                     fieldKey: ValueKey((
                                       'task-reminder',
                                       _dueAt != null,
-                                      _reminderMinutesBefore,
+                                      effectiveReminderValue,
+                                      prefs.defaultTaskReminderMinutes,
                                     )),
-                                    value: _dueAt == null
-                                        ? null
-                                        : _reminderMinutesBefore,
+                                    value: effectiveReminderValue,
                                     decoration: InputDecoration(
                                       labelText: 'Reminder',
-                                      prefixIcon: const Icon(
-                                        Icons.notifications_none_outlined,
+                                      prefixIcon: Icon(
+                                        effectiveReminderValue ==
+                                                reminderMutedSentinel
+                                            ? Icons.notifications_off_outlined
+                                            : Icons.notifications_none_outlined,
                                         size: 19,
                                       ),
                                       helperText: _dueAt == null
@@ -404,9 +423,17 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                                           : null,
                                     ),
                                     items: [
-                                      const DropdownMenuItem<int?>(
+                                      DropdownMenuItem<int?>(
                                         value: null,
-                                        child: Text('No reminder'),
+                                        child: Text(
+                                          defaultReminderLabel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const DropdownMenuItem<int?>(
+                                        value: reminderMutedSentinel,
+                                        child: Text('Off'),
                                       ),
                                       for (final minutes in taskReminderPresets)
                                         DropdownMenuItem<int?>(
@@ -415,15 +442,17 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                                             formatReminderOffset(minutes),
                                           ),
                                         ),
-                                      if (_reminderMinutesBefore != null &&
+                                      if (effectiveReminderValue != null &&
+                                          effectiveReminderValue !=
+                                              reminderMutedSentinel &&
                                           !taskReminderPresets.contains(
-                                            _reminderMinutesBefore,
+                                            effectiveReminderValue,
                                           ))
                                         DropdownMenuItem<int?>(
-                                          value: _reminderMinutesBefore,
+                                          value: effectiveReminderValue,
                                           child: Text(
                                             formatReminderOffset(
-                                              _reminderMinutesBefore,
+                                              effectiveReminderValue,
                                             ),
                                           ),
                                         ),

@@ -393,7 +393,7 @@ void main() {
       await enterField(tester, 'task-title', 'Weekly report');
       await tapText(tester, 'Add date');
       await tapText(tester, 'OK');
-      await tapText(tester, 'No reminder');
+      await tapText(tester, 'Default (1 day before)');
       await tapText(tester, '15 minutes before');
       await tapText(tester, 'Does not repeat');
       await tapText(tester, 'Weekly');
@@ -494,7 +494,7 @@ void main() {
       await tapText(tester, 'Add date');
       await tapText(tester, 'OK');
 
-      await tapText(tester, 'No reminder');
+      await tapText(tester, 'Default (1 day before)');
       await tapText(tester, '15 minutes before');
       await tapText(tester, 'Create task');
 

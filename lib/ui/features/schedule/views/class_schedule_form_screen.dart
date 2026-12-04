@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/surface_widgets.dart';
 import '../../organization/view_models/organization_providers.dart';
 import '../../organization/views/organization_screen.dart';
+import '../../settings/view_models/settings_providers.dart';
 import '../view_models/schedule_providers.dart';
 import 'schedule_format.dart';
 
@@ -211,8 +212,32 @@ class _ClassScheduleFormScreenState
     final actionState = ref.watch(scheduleActionsProvider);
     final saving = actionState.isLoading;
     final catalogState = ref.watch(organizationCatalogProvider);
+    final prefs = ref.watch(appPreferencesProvider);
     final existingSchedules =
         ref.watch(schedulesProvider).asData?.value ?? const [];
+    final defaultClassMinutes = prefs.defaultClassReminderMinutes;
+    final defaultClassChipLabel = defaultClassMinutes == null
+        ? 'Default (Manual only)'
+        : 'Default (${formatReminderChip(defaultClassMinutes)})';
+    final effectiveClassMinutes = resolveEffectiveReminderMinutes(
+      _reminderMinutesBefore,
+      defaultClassMinutes,
+    );
+    final classReminderSubtitle = switch (_reminderMinutesBefore) {
+      reminderMutedSentinel => 'Off',
+      final minutes? => formatReminderOffset(
+        minutes,
+        atZeroLabel: 'At class time',
+      ),
+      null when defaultClassMinutes != null =>
+        '${formatReminderOffset(defaultClassMinutes, atZeroLabel: 'At class time')} (default)',
+      null => 'Off (Manual only in Settings)',
+    };
+    const presetOptions = [0, ...classReminderPresets];
+    final hasCustomNonPreset =
+        _reminderMinutesBefore != null &&
+        _reminderMinutesBefore != reminderMutedSentinel &&
+        !presetOptions.contains(_reminderMinutesBefore);
 
     final catalog = catalogState.asData?.value;
     final subjects =
@@ -521,17 +546,26 @@ class _ClassScheduleFormScreenState
                                         width: 38,
                                         height: 38,
                                         decoration: BoxDecoration(
-                                          color: theme
-                                              .colorScheme
-                                              .primaryContainer,
+                                          color: effectiveClassMinutes == null
+                                              ? tokens.subtleSurface
+                                              : theme
+                                                    .colorScheme
+                                                    .primaryContainer,
                                           borderRadius: BorderRadius.circular(
                                             10,
                                           ),
                                         ),
                                         child: Icon(
-                                          Icons.notifications_active_outlined,
+                                          effectiveClassMinutes == null
+                                              ? Icons.notifications_off_outlined
+                                              : Icons
+                                                    .notifications_active_outlined,
                                           size: 19,
-                                          color: theme.colorScheme.primary,
+                                          color: effectiveClassMinutes == null
+                                              ? theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant
+                                              : theme.colorScheme.primary,
                                         ),
                                       ),
                                       const SizedBox(width: 12),
@@ -544,61 +578,90 @@ class _ClassScheduleFormScreenState
                                               'Class reminder',
                                               style: theme.textTheme.titleSmall,
                                             ),
-                                            if (_reminderMinutesBefore != null)
-                                              Text(
-                                                formatReminderOffset(
-                                                  _reminderMinutesBefore,
-                                                  atZeroLabel: 'At class time',
-                                                ),
-                                                style: theme.textTheme.bodySmall
-                                                    ?.copyWith(
-                                                      color: theme
-                                                          .colorScheme
-                                                          .onSurfaceVariant,
-                                                    ),
-                                              ),
+                                            Text(
+                                              classReminderSubtitle,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color: theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                            ),
                                           ],
                                         ),
                                       ),
-                                      Switch(
-                                        value: _reminderMinutesBefore != null,
-                                        onChanged: saving
-                                            ? null
-                                            : (enabled) => setState(() {
-                                                _reminderMinutesBefore = enabled
-                                                    ? 15
-                                                    : null;
-                                              }),
-                                      ),
                                     ],
                                   ),
-                                  if (_reminderMinutesBefore != null) ...[
-                                    const SizedBox(height: 12),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 6,
-                                      children: [
-                                        for (final minutes
-                                            in classReminderPresets)
-                                          ChoiceChip(
-                                            showCheckmark: false,
-                                            label: Text(
-                                              formatReminderChip(minutes),
-                                            ),
-                                            selected:
-                                                _reminderMinutesBefore ==
-                                                minutes,
-                                            onSelected: saving
-                                                ? null
-                                                : (_) => setState(
-                                                    () =>
-                                                        _reminderMinutesBefore =
-                                                            minutes,
-                                                  ),
+                                  const SizedBox(height: 12),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      ChoiceChip(
+                                        key: const ValueKey(
+                                          'schedule-reminder-default',
+                                        ),
+                                        showCheckmark: false,
+                                        label: Text(defaultClassChipLabel),
+                                        selected:
+                                            _reminderMinutesBefore == null,
+                                        onSelected: saving
+                                            ? null
+                                            : (_) => setState(
+                                                () => _reminderMinutesBefore =
+                                                    null,
+                                              ),
+                                      ),
+                                      ChoiceChip(
+                                        key: const ValueKey(
+                                          'schedule-reminder-off',
+                                        ),
+                                        showCheckmark: false,
+                                        label: const Text('Off'),
+                                        selected:
+                                            _reminderMinutesBefore ==
+                                            reminderMutedSentinel,
+                                        onSelected: saving
+                                            ? null
+                                            : (_) => setState(
+                                                () => _reminderMinutesBefore =
+                                                    reminderMutedSentinel,
+                                              ),
+                                      ),
+                                      for (final minutes in presetOptions)
+                                        ChoiceChip(
+                                          key: ValueKey(
+                                            'schedule-reminder-$minutes',
                                           ),
-                                      ],
-                                    ),
-                                  ],
+                                          showCheckmark: false,
+                                          label: Text(
+                                            formatReminderChip(minutes),
+                                          ),
+                                          selected:
+                                              _reminderMinutesBefore == minutes,
+                                          onSelected: saving
+                                              ? null
+                                              : (_) => setState(
+                                                  () => _reminderMinutesBefore =
+                                                      minutes,
+                                                ),
+                                        ),
+                                      if (hasCustomNonPreset)
+                                        ChoiceChip(
+                                          key: ValueKey(
+                                            'schedule-reminder-$_reminderMinutesBefore',
+                                          ),
+                                          showCheckmark: false,
+                                          label: Text(
+                                            formatReminderChip(
+                                              _reminderMinutesBefore!,
+                                            ),
+                                          ),
+                                          selected: true,
+                                          onSelected: saving ? null : (_) {},
+                                        ),
+                                    ],
+                                  ),
                                 ],
                               ),
                             ),

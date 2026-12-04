@@ -1498,7 +1498,8 @@ class _ClassAgendaCard extends StatelessWidget {
                             backgroundColor: theme.colorScheme.primary,
                             foregroundColor: theme.colorScheme.onPrimary,
                           )
-                        else if (entry.reminderMinutesBefore != null)
+                        else if (entry.reminderMinutesBefore != null &&
+                            entry.reminderMinutesBefore! >= 0)
                           StatusPill(
                             label: formatReminderChip(
                               entry.reminderMinutesBefore!,

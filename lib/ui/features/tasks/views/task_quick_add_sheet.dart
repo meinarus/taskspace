@@ -8,6 +8,7 @@ import '../../../../domain/models/task_organization.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/surface_widgets.dart';
 import '../../organization/view_models/organization_providers.dart';
+import '../../settings/view_models/settings_providers.dart';
 import '../view_models/task_providers.dart';
 
 Future<int?> showQuickAddTaskSheet(
@@ -288,25 +289,36 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
       );
       return;
     }
-    final picked = await _showOptionSheet<int>(
+    final defaultMinutes = ref
+        .read(appPreferencesProvider)
+        .defaultTaskReminderMinutes;
+    final defaultLabel = defaultMinutes == null
+        ? 'Default (Manual only)'
+        : 'Default (${formatReminderOffset(defaultMinutes)})';
+    final picked = await _showOptionSheet<_ReminderChoice>(
       title: 'Reminder',
-      current: _reminderMinutesBefore ?? -1,
+      current: _ReminderChoice(_reminderMinutesBefore),
       options: [
+        _PickerOption(
+          value: const _ReminderChoice(null),
+          label: defaultLabel,
+          leading: const Icon(Icons.notifications_active_outlined, size: 20),
+        ),
         const _PickerOption(
-          value: -1,
-          label: 'None',
+          value: _ReminderChoice(reminderMutedSentinel),
+          label: 'Off',
           leading: Icon(Icons.notifications_off_outlined, size: 20),
         ),
         for (final minutes in taskReminderPresets)
           _PickerOption(
-            value: minutes,
+            value: _ReminderChoice(minutes),
             label: formatReminderOffset(minutes),
             leading: const Icon(Icons.notifications_none_outlined, size: 20),
           ),
       ],
     );
     if (picked != null && mounted) {
-      setState(() => _reminderMinutesBefore = picked < 0 ? null : picked);
+      setState(() => _reminderMinutesBefore = picked.minutesBefore);
     }
   }
 
@@ -497,7 +509,10 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
       labelIds: _labelIds
           .where((id) => catalog.nameOf(OrganizationKind.label, id) != null)
           .toList(),
-      reminderMinutesBefore: _dueAt == null ? null : _reminderMinutesBefore,
+      reminderMinutesBefore: normalizeTaskReminderForDeadline(
+        _dueAt,
+        _reminderMinutesBefore,
+      ),
       repeat: _dueAt == null ? null : _repeat,
     );
 
@@ -577,7 +592,11 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
                               ? null
                               : () => setState(() {
                                   _dueAt = null;
-                                  _reminderMinutesBefore = null;
+                                  _reminderMinutesBefore =
+                                      normalizeTaskReminderForDeadline(
+                                        null,
+                                        _reminderMinutesBefore,
+                                      );
                                   _repeat = null;
                                 }),
                         ),
@@ -619,9 +638,13 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
                         ),
                         const SizedBox(width: 8),
                         _QuickChip(
-                          icon: Icons.notifications_none_outlined,
+                          icon: _reminderMinutesBefore == reminderMutedSentinel
+                              ? Icons.notifications_off_outlined
+                              : Icons.notifications_none_outlined,
                           label: _reminderMinutesBefore == null
                               ? 'Reminder'
+                              : _reminderMinutesBefore == reminderMutedSentinel
+                              ? 'Reminder: Off'
                               : formatReminderOffset(_reminderMinutesBefore),
                           selected: _reminderMinutesBefore != null,
                           onTap: _pickReminder,
@@ -770,6 +793,19 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
       ),
     );
   }
+}
+
+class _ReminderChoice {
+  const _ReminderChoice(this.minutesBefore);
+
+  final int? minutesBefore;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ReminderChoice && other.minutesBefore == minutesBefore;
+
+  @override
+  int get hashCode => minutesBefore.hashCode;
 }
 
 class _PickerOption<T> {

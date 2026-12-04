@@ -5,6 +5,7 @@ import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/domain/models/class_schedule.dart';
+import 'package:taskspace/domain/models/reminder.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 
 import '../../../support/brightspace_fakes.dart';
@@ -212,7 +213,7 @@ void main() {
       await tap(tester, find.byType(DropdownButtonFormField<int>));
       await tap(tester, find.text('Operating Systems').last);
 
-      await tap(tester, find.byType(Switch));
+      await tap(tester, find.byKey(const ValueKey('schedule-reminder-15')));
       await tap(tester, find.text('Save'));
 
       expect(schedules.records, hasLength(1));
@@ -225,14 +226,18 @@ void main() {
       );
 
       await tap(tester, find.text('Operating Systems'));
-      await tap(tester, find.byType(Switch));
+      await tap(tester, find.byKey(const ValueKey('schedule-reminder-off')));
       await tap(tester, find.text('Save'));
 
-      expect(schedules.records.values.single.reminderMinutesBefore, isNull);
+      expect(
+        schedules.records.values.single.reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
       expect(find.text('15m'), findsNothing);
+      expect(find.text('-1m'), findsNothing);
       expect(
         reminderScheduler.syncedSchedules.last.reminderMinutesBefore,
-        isNull,
+        reminderMutedSentinel,
       );
 
       await tap(tester, find.text('Operating Systems'));
