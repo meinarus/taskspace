@@ -295,13 +295,14 @@ class _CalendarAgendaView extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 104),
       children: [
         TaskspaceCard(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
                   IconButton(
+                    visualDensity: VisualDensity.compact,
                     tooltip: isMonth ? 'Previous month' : 'Previous week',
                     onPressed: onPrevious,
                     icon: const Icon(Icons.chevron_left),
@@ -316,20 +317,20 @@ class _CalendarAgendaView extends StatelessWidget {
                     ),
                   ),
                   IconButton(
+                    visualDensity: VisualDensity.compact,
                     tooltip: isMonth ? 'Next month' : 'Next week',
                     onPressed: onNext,
                     icon: const Icon(Icons.chevron_right),
                   ),
                 ],
               ),
-              const SizedBox(height: 2),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: 8,
-                  runSpacing: 6,
+                  runSpacing: 4,
                   children: [
                     Wrap(
                       spacing: 6,
@@ -337,6 +338,8 @@ class _CalendarAgendaView extends StatelessWidget {
                         ChoiceChip(
                           showCheckmark: false,
                           visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
                           label: const Text('Month'),
                           selected: isMonth,
                           onSelected: (_) {
@@ -347,6 +350,8 @@ class _CalendarAgendaView extends StatelessWidget {
                         ChoiceChip(
                           showCheckmark: false,
                           visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
                           label: const Text('Week'),
                           selected: !isMonth,
                           onSelected: (_) {
@@ -360,6 +365,7 @@ class _CalendarAgendaView extends StatelessWidget {
                       TextButton.icon(
                         style: TextButton.styleFrom(
                           visualDensity: VisualDensity.compact,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         onPressed: onJumpToday,
                         icon: const Icon(Icons.today_outlined, size: 16),
@@ -368,7 +374,7 @@ class _CalendarAgendaView extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               if (isMonth)
                 _MonthCalendarGrid(
                   visibleMonth: visibleMonth,
@@ -510,15 +516,15 @@ class _MonthCalendarGrid extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 7,
-            mainAxisSpacing: 4,
+            mainAxisSpacing: 2,
             crossAxisSpacing: 4,
-            childAspectRatio: 1.15,
+            mainAxisExtent: 38,
           ),
           itemCount: days.length,
           itemBuilder: (context, index) {

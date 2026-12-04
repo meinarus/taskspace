@@ -294,38 +294,40 @@ class _BrightspaceCoursesScreenState
                               ? const Radius.circular(16)
                               : Radius.zero,
                         );
-                        return DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: tokens.card,
-                            borderRadius: radius,
-                            border: Border(
-                              top: isFirst
-                                  ? BorderSide(color: tokens.cardBorder)
-                                  : BorderSide.none,
-                              bottom: BorderSide(color: tokens.cardBorder),
-                              left: BorderSide(color: tokens.cardBorder),
-                              right: BorderSide(color: tokens.cardBorder),
+                        return ClipRRect(
+                          borderRadius: radius,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border(
+                                top: isFirst
+                                    ? BorderSide(color: tokens.cardBorder)
+                                    : BorderSide.none,
+                                bottom: BorderSide(color: tokens.cardBorder),
+                                left: BorderSide(color: tokens.cardBorder),
+                                right: BorderSide(color: tokens.cardBorder),
+                              ),
                             ),
-                          ),
-                          child: ClipRRect(
-                            borderRadius: radius,
-                            child: CheckboxListTile(
-                              key: ValueKey('course-${course.id}'),
-                              title: Text(course.name),
-                              subtitle: course.code.isEmpty
-                                  ? null
-                                  : Text(course.code),
-                              value: _selected!.contains(course.id),
-                              controlAffinity: ListTileControlAffinity.leading,
-                              onChanged: busy
-                                  ? null
-                                  : (checked) => setState(() {
-                                      if (checked == true) {
-                                        _selected!.add(course.id);
-                                      } else {
-                                        _selected!.remove(course.id);
-                                      }
-                                    }),
+                            child: Material(
+                              color: tokens.card,
+                              child: CheckboxListTile(
+                                key: ValueKey('course-${course.id}'),
+                                title: Text(course.name),
+                                subtitle: course.code.isEmpty
+                                    ? null
+                                    : Text(course.code),
+                                value: _selected!.contains(course.id),
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                onChanged: busy
+                                    ? null
+                                    : (checked) => setState(() {
+                                        if (checked == true) {
+                                          _selected!.add(course.id);
+                                        } else {
+                                          _selected!.remove(course.id);
+                                        }
+                                      }),
+                              ),
                             ),
                           ),
                         );
@@ -351,14 +353,19 @@ class _BrightspaceCoursesScreenState
                 ],
                 Row(
                   children: [
-                    Text(
-                      '${_selected!.length} selected',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    Flexible(
+                      child: Text(
+                        '${_selected!.length} selected',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
+                      flex: 2,
                       child: FilledButton(
                         onPressed: busy
                             ? null
@@ -377,7 +384,11 @@ class _BrightspaceCoursesScreenState
                                   _leave();
                                 }
                               },
-                        child: Text(busy ? 'Saving…' : 'Save courses'),
+                        child: Text(
+                          busy ? 'Saving…' : 'Save courses',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ],

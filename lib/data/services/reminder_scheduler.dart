@@ -142,10 +142,20 @@ class LocalReminderScheduler implements ReminderScheduler {
     return tz.UTC;
   }
 
-  AndroidFlutterLocalNotificationsPlugin? get _androidPlugin => _plugin
-      .resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin
-      >();
+  AndroidFlutterLocalNotificationsPlugin? get _androidPlugin {
+    try {
+      return _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } on Error {
+      return null;
+    }
+  }
 
   @override
   Future<bool?> requestPermission() async {
