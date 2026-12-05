@@ -49,15 +49,24 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
   }
 
   Future<void> _requestNotificationPermissionOnLaunch() async {
-    await ref.read(reminderSchedulerProvider).requestPermission();
-    if (mounted) {
-      ref.invalidate(notificationsPermissionAllowedProvider);
+    final scheduler = ref.read(reminderSchedulerProvider);
+    final wasAllowed = await scheduler.areNotificationsEnabled();
+    final granted = await scheduler.requestPermission();
+    if (!mounted) return;
+    ref.invalidate(notificationsPermissionAllowedProvider);
+    if (!wasAllowed && granted == true) {
+      unawaited(_resyncReminders());
     }
   }
 
   Future<void> _resyncStartupReminders() async {
     if (_syncedStartupReminders || !mounted) return;
     _syncedStartupReminders = true;
+    await _resyncReminders();
+  }
+
+  Future<void> _resyncReminders() async {
+    if (!mounted) return;
     final mutex = ref.read(remindersMutexProvider);
     final prefsRepo = ref.read(preferencesRepositoryProvider);
     final scheduler = ref.read(reminderSchedulerProvider);
@@ -75,11 +84,11 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
           classRemindersEnabled: prefs.classRemindersEnabled,
           defaultTaskMinutes: prefs.defaultTaskReminderMinutes,
           defaultClassMinutes: prefs.defaultClassReminderMinutes,
-          cancelUnscheduled: true,
+          cancelUnscheduled: false,
         );
       });
     } catch (_) {
-      // Startup reminder resync failures must not crash the app shell.
+      // Routine reminder resync failures must not crash the app shell.
     }
   }
 
@@ -114,6 +123,7 @@ class _TaskspaceAppState extends ConsumerState<TaskspaceApp>
       ref.invalidate(organizationCatalogProvider);
       ref.invalidate(brightspaceAccountProvider);
       ref.invalidate(notificationsPermissionAllowedProvider);
+      unawaited(_resyncReminders());
       unawaited(ref.read(brightspaceActionsProvider.notifier).autoSync());
     }
   }

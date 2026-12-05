@@ -21,6 +21,7 @@ class FakeReminderScheduler implements ReminderScheduler {
   int permissionRequests = 0;
   int openNotificationSettingsCount = 0;
   bool notificationsEnabled = true;
+  bool exactAlarmsAllowed = true;
   bool? permissionRequestResult = true;
 
   @override
@@ -31,6 +32,9 @@ class FakeReminderScheduler implements ReminderScheduler {
 
   @override
   Future<bool> areNotificationsEnabled() async => notificationsEnabled;
+
+  @override
+  Future<bool> canScheduleExactAlarms() async => exactAlarmsAllowed;
 
   @override
   Future<void> openNotificationSettings() async {
@@ -129,9 +133,7 @@ class FakeReminderScheduler implements ReminderScheduler {
     final now = _clock();
     for (final task in tasks) {
       if (!taskRemindersEnabled) {
-        if (cancelUnscheduled) {
-          await cancelTaskReminder(task.id);
-        }
+        await cancelTaskReminder(task.id);
         continue;
       }
       final remindAt = computeTaskReminderTime(
@@ -146,15 +148,16 @@ class FakeReminderScheduler implements ReminderScheduler {
       );
       if (remindAt != null || deadlineAt != null) {
         await syncTaskReminder(task, defaultMinutesBefore: defaultTaskMinutes);
-      } else if (cancelUnscheduled) {
+      } else if (cancelUnscheduled ||
+          task.isCompleted ||
+          task.dueAt == null ||
+          task.reminderMinutesBefore == reminderMutedSentinel) {
         await cancelTaskReminder(task.id);
       }
     }
     for (final entry in schedules) {
       if (!classRemindersEnabled) {
-        if (cancelUnscheduled) {
-          await cancelScheduleReminder(entry.id);
-        }
+        await cancelScheduleReminder(entry.id);
         continue;
       }
       final remindAt = computeNextClassReminderTime(

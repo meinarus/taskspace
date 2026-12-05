@@ -512,6 +512,66 @@ void main() {
     expect(scheduler.activeTaskDeadlineIds, {5});
   });
 
+  test('Routine resyncAll (cancelUnscheduled: false) preserves slightly overdue pending alarms while still cancelling completed, muted, or disabled tasks', () async {
+    final now = DateTime(2026, 12, 1, 10, 5);
+    final scheduler = FakeReminderScheduler(clock: () => now);
+    final slightlyOverdueTask = PlannerTask(
+      id: 1,
+      title: 'Delayed Inexact Task',
+      notes: '',
+      dueAt: now.subtract(const Duration(minutes: 3)),
+      priority: TaskPriority.medium,
+      isCompleted: false,
+      createdAt: now.subtract(const Duration(days: 1)),
+      updatedAt: now.subtract(const Duration(days: 1)),
+      completedAt: null,
+      reminderMinutesBefore: null,
+    );
+    final completedTask = PlannerTask(
+      id: 2,
+      title: 'Finished Task',
+      notes: '',
+      dueAt: now.add(const Duration(days: 1)),
+      priority: TaskPriority.medium,
+      isCompleted: true,
+      createdAt: now.subtract(const Duration(days: 1)),
+      updatedAt: now,
+      completedAt: now,
+      reminderMinutesBefore: null,
+    );
+    final mutedTask = PlannerTask(
+      id: 3,
+      title: 'Muted Task',
+      notes: '',
+      dueAt: now.add(const Duration(days: 1)),
+      priority: TaskPriority.medium,
+      isCompleted: false,
+      createdAt: now.subtract(const Duration(days: 1)),
+      updatedAt: now,
+      completedAt: null,
+      reminderMinutesBefore: reminderMutedSentinel,
+    );
+
+    await scheduler.resyncAll(
+      tasks: [slightlyOverdueTask, completedTask, mutedTask],
+      schedules: const [],
+      defaultTaskMinutes: 1440,
+      cancelUnscheduled: false,
+    );
+    expect(scheduler.cancelledTaskIds, isNot(contains(1)));
+    expect(scheduler.cancelledTaskIds, containsAll([2, 3]));
+
+    // Disabling Task reminders cancels everything even when cancelUnscheduled is false.
+    scheduler.cancelledTaskIds.clear();
+    await scheduler.resyncAll(
+      tasks: [slightlyOverdueTask],
+      schedules: const [],
+      taskRemindersEnabled: false,
+      cancelUnscheduled: false,
+    );
+    expect(scheduler.cancelledTaskIds, contains(1));
+  });
+
   testWidgets(
     'LocalReminderScheduler degrades cleanly without native bindings',
     (tester) async {

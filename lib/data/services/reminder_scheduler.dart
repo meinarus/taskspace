@@ -11,6 +11,7 @@ import '../../domain/models/reminder.dart';
 abstract class ReminderScheduler {
   Future<bool?> requestPermission();
   Future<bool> areNotificationsEnabled();
+  Future<bool> canScheduleExactAlarms();
   Future<void> openNotificationSettings();
   Future<void> syncTaskReminder(PlannerTask task, {int? defaultMinutesBefore});
   Future<void> cancelTaskReminder(int taskId);
@@ -231,6 +232,22 @@ class LocalReminderScheduler implements ReminderScheduler {
   }
 
   @override
+  Future<bool> canScheduleExactAlarms() async {
+    if (!_isSupportedPlatform) return true;
+    final android = _androidPlugin;
+    if (android == null) return true;
+    try {
+      return (await android.canScheduleExactNotifications()) ?? true;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return true;
+    } on Error {
+      return true;
+    }
+  }
+
+  @override
   Future<void> openNotificationSettings() async {
     if (!_isSupportedPlatform) return;
     final android = _androidPlugin;
@@ -239,13 +256,51 @@ class LocalReminderScheduler implements ReminderScheduler {
   }
 
   Future<AndroidScheduleMode> _androidScheduleMode() async {
-    final android = _androidPlugin;
-    if (android == null) return AndroidScheduleMode.inexactAllowWhileIdle;
-    final exactAllowed = await android.canScheduleExactNotifications();
-    return exactAllowed == true
+    final exactAllowed = await canScheduleExactAlarms();
+    return exactAllowed
         ? AndroidScheduleMode.exactAllowWhileIdle
         : AndroidScheduleMode.inexactAllowWhileIdle;
   }
+
+  Future<void> _scheduleWithFallback({
+    required int id,
+    required String title,
+    required String body,
+    required tz.TZDateTime scheduledDate,
+    required NotificationDetails notificationDetails,
+    required AndroidScheduleMode scheduleMode,
+    DateTimeComponents? matchDateTimeComponents,
+  }) async {
+    try {
+      await _plugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: scheduledDate,
+        notificationDetails: notificationDetails,
+        androidScheduleMode: scheduleMode,
+        matchDateTimeComponents: matchDateTimeComponents,
+      );
+    } on PlatformException catch (error) {
+      if (scheduleMode == AndroidScheduleMode.exactAllowWhileIdle &&
+          error.code == 'exact_alarms_not_permitted') {
+        await _plugin.zonedSchedule(
+          id: id,
+          title: title,
+          body: body,
+          scheduledDate: scheduledDate,
+          notificationDetails: notificationDetails,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          matchDateTimeComponents: matchDateTimeComponents,
+        );
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  tz.TZDateTime _toUtcTzDateTime(DateTime localTime) =>
+      tz.TZDateTime.from(localTime.toUtc(), tz.UTC);
 
   tz.TZDateTime _toTzDateTime(DateTime localTime) =>
       tz.TZDateTime.from(localTime.toUtc(), _location);
@@ -275,37 +330,39 @@ class LocalReminderScheduler implements ReminderScheduler {
       return;
     }
     if (!await _ensureInitialized()) return;
+    final scheduleMode = await _androidScheduleMode();
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        _taskChannelId,
+        _taskChannelName,
+        channelDescription: _taskChannelDescription,
+        importance: Importance.high,
+        priority: Priority.high,
+      ),
+    );
     await _runPlugin(() async {
-      final scheduleMode = await _androidScheduleMode();
-      const details = NotificationDetails(
-        android: AndroidNotificationDetails(
-          _taskChannelId,
-          _taskChannelName,
-          channelDescription: _taskChannelDescription,
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
-      );
       if (remindAt != null && effectiveMinutes != null) {
-        await _plugin.zonedSchedule(
+        await _scheduleWithFallback(
           id: taskNotificationId(task.id),
           title: task.title,
           body: formatReminderOffset(effectiveMinutes),
-          scheduledDate: _toTzDateTime(remindAt),
+          scheduledDate: _toUtcTzDateTime(remindAt),
           notificationDetails: details,
-          androidScheduleMode: scheduleMode,
+          scheduleMode: scheduleMode,
         );
       } else {
         await _plugin.cancel(id: taskNotificationId(task.id));
       }
+    });
+    await _runPlugin(() async {
       if (deadlineAt != null) {
-        await _plugin.zonedSchedule(
+        await _scheduleWithFallback(
           id: taskDeadlineNotificationId(task.id),
           title: task.title,
           body: formatReminderOffset(0),
-          scheduledDate: _toTzDateTime(deadlineAt),
+          scheduledDate: _toUtcTzDateTime(deadlineAt),
           notificationDetails: details,
-          androidScheduleMode: scheduleMode,
+          scheduleMode: scheduleMode,
         );
       } else {
         await _plugin.cancel(id: taskDeadlineNotificationId(task.id));
@@ -316,10 +373,10 @@ class LocalReminderScheduler implements ReminderScheduler {
   @override
   Future<void> cancelTaskReminder(int taskId) async {
     if (!await _ensureInitialized()) return;
-    await _runPlugin(() async {
-      await _plugin.cancel(id: taskNotificationId(taskId));
-      await _plugin.cancel(id: taskDeadlineNotificationId(taskId));
-    });
+    await _runPlugin(() => _plugin.cancel(id: taskNotificationId(taskId)));
+    await _runPlugin(
+      () => _plugin.cancel(id: taskDeadlineNotificationId(taskId)),
+    );
   }
 
   @override
@@ -350,7 +407,7 @@ class LocalReminderScheduler implements ReminderScheduler {
       final body = entry.location.isEmpty
           ? offsetText
           : '$offsetText · ${entry.location}';
-      await _plugin.zonedSchedule(
+      await _scheduleWithFallback(
         id: scheduleNotificationId(entry.id),
         title: entry.subjectName,
         body: body,
@@ -364,7 +421,7 @@ class LocalReminderScheduler implements ReminderScheduler {
             priority: Priority.high,
           ),
         ),
-        androidScheduleMode: scheduleMode,
+        scheduleMode: scheduleMode,
         matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
       );
     });
@@ -420,9 +477,7 @@ class LocalReminderScheduler implements ReminderScheduler {
     final now = _clock();
     for (final task in tasks) {
       if (!taskRemindersEnabled) {
-        if (cancelUnscheduled) {
-          await cancelTaskReminder(task.id);
-        }
+        await cancelTaskReminder(task.id);
         continue;
       }
       final remindAt = computeTaskReminderTime(
@@ -437,15 +492,16 @@ class LocalReminderScheduler implements ReminderScheduler {
       );
       if (remindAt != null || deadlineAt != null) {
         await syncTaskReminder(task, defaultMinutesBefore: defaultTaskMinutes);
-      } else if (cancelUnscheduled) {
+      } else if (cancelUnscheduled ||
+          task.isCompleted ||
+          task.dueAt == null ||
+          task.reminderMinutesBefore == reminderMutedSentinel) {
         await cancelTaskReminder(task.id);
       }
     }
     for (final entry in schedules) {
       if (!classRemindersEnabled) {
-        if (cancelUnscheduled) {
-          await cancelScheduleReminder(entry.id);
-        }
+        await cancelScheduleReminder(entry.id);
         continue;
       }
       final remindAt = computeNextClassReminderTime(

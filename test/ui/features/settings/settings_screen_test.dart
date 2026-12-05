@@ -306,10 +306,15 @@ void main() {
 
       // Simulate enabling OS notifications and resuming the app.
       reminderScheduler.notificationsEnabled = true;
+      reminderScheduler.exactAlarmsAllowed = false;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(
         find.textContaining('Notifications are off in Android settings'),
+        findsNothing,
+      );
+      expect(
+        find.textContaining('Exact alarms are off in Android settings'),
         findsNothing,
       );
 

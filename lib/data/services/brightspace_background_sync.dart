@@ -156,17 +156,17 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
         final freshPrefs = preferencesRepository == null
             ? AppPreferences.defaults
             : await preferencesRepository.load(forceRefresh: true);
-        final cancelledIds = <int>{
+        final affectedIds = <int>{
           ...counts.completedTaskIds,
           ...counts.cancelledReminderTaskIds,
+          ...counts.activeSyncedTaskIds,
         };
-        for (final taskId in cancelledIds) {
-          await reminders.cancelTaskReminder(taskId);
-        }
-        for (final taskId in counts.activeSyncedTaskIds.toSet()) {
-          if (cancelledIds.contains(taskId)) continue;
+        for (final taskId in affectedIds) {
           final freshTask = await tasks.getTask(taskId);
-          if (freshTask == null || !freshPrefs.taskRemindersEnabled) {
+          if (freshTask == null ||
+              !freshPrefs.taskRemindersEnabled ||
+              freshTask.isCompleted ||
+              freshTask.dueAt == null) {
             await reminders.cancelTaskReminder(taskId);
           } else {
             await reminders.syncTaskReminder(
