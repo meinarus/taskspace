@@ -34,9 +34,12 @@ abstract class ReminderScheduler {
 
 const int brightspaceReconnectNotificationId = 0x7FFFFFF0;
 
-int taskNotificationId(int taskId) => (taskId & 0x3FFFFFFF) * 2;
+int taskNotificationId(int taskId) => (taskId & 0x1FFFFFFF) * 2;
 
-int scheduleNotificationId(int scheduleId) => (scheduleId & 0x3FFFFFFF) * 2 + 1;
+int scheduleNotificationId(int scheduleId) => (scheduleId & 0x1FFFFFFF) * 2 + 1;
+
+int taskDeadlineNotificationId(int taskId) =>
+    0x40000000 | (taskId & 0x1FFFFFFF);
 
 DateTime? computeTaskReminderTime(
   PlannerTask task,
@@ -44,7 +47,7 @@ DateTime? computeTaskReminderTime(
   int? defaultMinutesBefore,
 }) {
   final dueAt = task.dueAt;
-  final minutesBefore = resolveEffectiveReminderMinutes(
+  final minutesBefore = resolveEffectiveTaskReminderMinutes(
     task.reminderMinutesBefore,
     defaultMinutesBefore,
   );
@@ -53,6 +56,22 @@ DateTime? computeTaskReminderTime(
   }
   final remindAt = dueAt.subtract(Duration(minutes: minutesBefore));
   return remindAt.isAfter(now) ? remindAt : null;
+}
+
+DateTime? computeTaskDeadlineReminderTime(
+  PlannerTask task,
+  DateTime now, {
+  int? defaultMinutesBefore,
+}) {
+  if (task.isCompleted) return null;
+  final dueAt = task.dueAt;
+  if (dueAt == null || !dueAt.isAfter(now)) return null;
+  final effectiveMinutes = resolveEffectiveTaskReminderMinutes(
+    task.reminderMinutesBefore,
+    defaultMinutesBefore,
+  );
+  if (effectiveMinutes == null || effectiveMinutes <= 0) return null;
+  return dueAt;
 }
 
 DateTime? computeNextClassReminderTime(
@@ -236,45 +255,71 @@ class LocalReminderScheduler implements ReminderScheduler {
     PlannerTask task, {
     int? defaultMinutesBefore,
   }) async {
-    final effectiveMinutes = resolveEffectiveReminderMinutes(
+    final now = _clock();
+    final effectiveMinutes = resolveEffectiveTaskReminderMinutes(
       task.reminderMinutesBefore,
       defaultMinutesBefore,
     );
     final remindAt = computeTaskReminderTime(
       task,
-      _clock(),
+      now,
       defaultMinutesBefore: defaultMinutesBefore,
     );
-    if (remindAt == null || effectiveMinutes == null) {
+    final deadlineAt = computeTaskDeadlineReminderTime(
+      task,
+      now,
+      defaultMinutesBefore: defaultMinutesBefore,
+    );
+    if (remindAt == null && deadlineAt == null) {
       await cancelTaskReminder(task.id);
       return;
     }
     if (!await _ensureInitialized()) return;
     await _runPlugin(() async {
       final scheduleMode = await _androidScheduleMode();
-      await _plugin.zonedSchedule(
-        id: taskNotificationId(task.id),
-        title: task.title,
-        body: formatReminderOffset(effectiveMinutes),
-        scheduledDate: _toTzDateTime(remindAt),
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            _taskChannelId,
-            _taskChannelName,
-            channelDescription: _taskChannelDescription,
-            importance: Importance.high,
-            priority: Priority.high,
-          ),
+      const details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          _taskChannelId,
+          _taskChannelName,
+          channelDescription: _taskChannelDescription,
+          importance: Importance.high,
+          priority: Priority.high,
         ),
-        androidScheduleMode: scheduleMode,
       );
+      if (remindAt != null && effectiveMinutes != null) {
+        await _plugin.zonedSchedule(
+          id: taskNotificationId(task.id),
+          title: task.title,
+          body: formatReminderOffset(effectiveMinutes),
+          scheduledDate: _toTzDateTime(remindAt),
+          notificationDetails: details,
+          androidScheduleMode: scheduleMode,
+        );
+      } else {
+        await _plugin.cancel(id: taskNotificationId(task.id));
+      }
+      if (deadlineAt != null) {
+        await _plugin.zonedSchedule(
+          id: taskDeadlineNotificationId(task.id),
+          title: task.title,
+          body: formatReminderOffset(0),
+          scheduledDate: _toTzDateTime(deadlineAt),
+          notificationDetails: details,
+          androidScheduleMode: scheduleMode,
+        );
+      } else {
+        await _plugin.cancel(id: taskDeadlineNotificationId(task.id));
+      }
     });
   }
 
   @override
   Future<void> cancelTaskReminder(int taskId) async {
     if (!await _ensureInitialized()) return;
-    await _runPlugin(() => _plugin.cancel(id: taskNotificationId(taskId)));
+    await _runPlugin(() async {
+      await _plugin.cancel(id: taskNotificationId(taskId));
+      await _plugin.cancel(id: taskDeadlineNotificationId(taskId));
+    });
   }
 
   @override
@@ -385,7 +430,12 @@ class LocalReminderScheduler implements ReminderScheduler {
         now,
         defaultMinutesBefore: defaultTaskMinutes,
       );
-      if (remindAt != null) {
+      final deadlineAt = computeTaskDeadlineReminderTime(
+        task,
+        now,
+        defaultMinutesBefore: defaultTaskMinutes,
+      );
+      if (remindAt != null || deadlineAt != null) {
         await syncTaskReminder(task, defaultMinutesBefore: defaultTaskMinutes);
       } else if (cancelUnscheduled) {
         await cancelTaskReminder(task.id);

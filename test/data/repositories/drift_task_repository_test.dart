@@ -769,7 +769,7 @@ void main() {
     );
   });
 
-  test('Brightspace sync reports activeSyncedTaskIds and cancelledReminderTaskIds, persists late-import At deadline atomically, and preserves muted sentinel across deadline removal', () async {
+  test('Brightspace sync reports activeSyncedTaskIds and cancelledReminderTaskIds, inherits default reminders for late imports, and preserves muted sentinel across deadline removal', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final repository = DriftTaskRepository(database);
@@ -778,41 +778,36 @@ void main() {
 
     // 1. First sync:
     // - a1: normal future deadline (3 days ahead) -> inherits default (null)
-    // - a2: late import (6 hours ahead, inside 1440m default window) -> atomic 0 (At deadline)
+    // - a2: late import (6 hours ahead) -> still inherits default (null) so
+    //   scheduler fires At deadline and future deadline extensions keep working
     // - a3: already completed on Brightspace -> excluded from activeSyncedTaskIds
-    // - a4: late import when defaultTaskReminderMinutes is null -> stays null (never forced to 0)
-    final first = await repository.syncBrightspaceCoursework(
-      origin,
-      [
-        BrightspaceCourseworkItem(
-          courseId: '101',
-          courseName: 'Math',
-          itemId: 'a1',
-          kind: BrightspaceItemKind.assignment,
-          title: 'Future Homework',
-          dueAt: syncedAt.add(const Duration(days: 3)),
-        ),
-        BrightspaceCourseworkItem(
-          courseId: '101',
-          courseName: 'Math',
-          itemId: 'a2',
-          kind: BrightspaceItemKind.assignment,
-          title: 'Urgent Quiz',
-          dueAt: syncedAt.add(const Duration(hours: 6)),
-        ),
-        BrightspaceCourseworkItem(
-          courseId: '101',
-          courseName: 'Math',
-          itemId: 'a3',
-          kind: BrightspaceItemKind.assignment,
-          title: 'Already Done',
-          dueAt: syncedAt.add(const Duration(days: 2)),
-          completedAt: syncedAt.subtract(const Duration(hours: 1)),
-        ),
-      ],
-      syncedAt,
-      defaultTaskReminderMinutes: 1440,
-    );
+    final first = await repository.syncBrightspaceCoursework(origin, [
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Math',
+        itemId: 'a1',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Future Homework',
+        dueAt: syncedAt.add(const Duration(days: 3)),
+      ),
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Math',
+        itemId: 'a2',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Urgent Quiz',
+        dueAt: syncedAt.add(const Duration(hours: 6)),
+      ),
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Math',
+        itemId: 'a3',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Already Done',
+        dueAt: syncedAt.add(const Duration(days: 2)),
+        completedAt: syncedAt.subtract(const Duration(hours: 1)),
+      ),
+    ], syncedAt);
 
     final allAfterFirst = await repository.listTasks();
     final futureTask = allAfterFirst.singleWhere(
@@ -826,7 +821,7 @@ void main() {
     );
 
     expect(futureTask.reminderMinutesBefore, isNull);
-    expect(lateTask.reminderMinutesBefore, 0);
+    expect(lateTask.reminderMinutesBefore, isNull);
     expect(doneTask.isCompleted, isTrue);
     expect(
       first.activeSyncedTaskIds,
@@ -836,54 +831,28 @@ void main() {
     expect(first.completedTaskIds, isEmpty);
     expect(first.cancelledReminderTaskIds, isEmpty);
 
-    // Manual-only default (null) never forces late imports to 0.
-    await repository.syncBrightspaceCoursework(
-      origin,
-      [
-        BrightspaceCourseworkItem(
-          courseId: '101',
-          courseName: 'Math',
-          itemId: 'a4',
-          kind: BrightspaceItemKind.assignment,
-          title: 'Manual Only Late Item',
-          dueAt: syncedAt.add(const Duration(hours: 4)),
-        ),
-      ],
-      syncedAt,
-      defaultTaskReminderMinutes: null,
-    );
-    final manualLate = (await repository.listTasks()).singleWhere(
-      (t) => t.brightspaceItemId == 'a4',
-    );
-    expect(manualLate.reminderMinutesBefore, isNull);
-
     // 2. Second sync:
     // - a1 loses its deadline (dueAt becomes null) -> in cancelledReminderTaskIds
     // - a2 becomes completed on Brightspace -> in both completedTaskIds and cancelledReminderTaskIds, NOT activeSyncedTaskIds
-    final second = await repository.syncBrightspaceCoursework(
-      origin,
-      [
-        const BrightspaceCourseworkItem(
-          courseId: '101',
-          courseName: 'Math',
-          itemId: 'a1',
-          kind: BrightspaceItemKind.assignment,
-          title: 'Future Homework',
-          dueAt: null,
-        ),
-        BrightspaceCourseworkItem(
-          courseId: '101',
-          courseName: 'Math',
-          itemId: 'a2',
-          kind: BrightspaceItemKind.assignment,
-          title: 'Urgent Quiz',
-          dueAt: syncedAt.add(const Duration(hours: 6)),
-          completedAt: syncedAt.add(const Duration(minutes: 30)),
-        ),
-      ],
-      syncedAt.add(const Duration(hours: 1)),
-      defaultTaskReminderMinutes: 1440,
-    );
+    final second = await repository.syncBrightspaceCoursework(origin, [
+      const BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Math',
+        itemId: 'a1',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Future Homework',
+        dueAt: null,
+      ),
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Math',
+        itemId: 'a2',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Urgent Quiz',
+        dueAt: syncedAt.add(const Duration(hours: 6)),
+        completedAt: syncedAt.add(const Duration(minutes: 30)),
+      ),
+    ], syncedAt.add(const Duration(hours: 1)));
     expect(second.completedTaskIds, [lateTask.id]);
     expect(
       second.cancelledReminderTaskIds,

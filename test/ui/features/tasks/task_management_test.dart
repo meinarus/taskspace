@@ -401,8 +401,8 @@ void main() {
       await enterField(tester, 'task-title', 'Weekly report');
       await tapText(tester, 'Add date');
       await tapText(tester, 'OK');
-      await tapText(tester, 'Default (1 day before)');
-      await tapText(tester, '15 minutes before');
+      await tapText(tester, 'Default (1 day before + at deadline)');
+      await tapText(tester, '15 minutes before + at deadline');
       await tapText(tester, 'Does not repeat');
       await tapText(tester, 'Weekly');
       await tapText(tester, 'Create task');
@@ -502,11 +502,11 @@ void main() {
       await tapText(tester, 'Add date');
       await tapText(tester, 'OK');
 
-      await tapText(tester, 'Default (1 day before)');
-      await tapText(tester, '15 minutes before');
+      await tapText(tester, 'Default (1 day before + at deadline)');
+      await tapText(tester, '15 minutes before + at deadline');
       await tapText(tester, 'Create task');
 
-      expect(find.text('15 minutes before'), findsOneWidget);
+      expect(find.text('15 minutes before · At deadline'), findsOneWidget);
       expect(repository.records.values.single.reminderMinutesBefore, 15);
       expect(scheduler.syncedTasks, hasLength(1));
 
@@ -766,9 +766,16 @@ void main() {
       // TaskListTile stays uncluttered (no '1 day before' badge for default tasks).
       expect(find.text('1 day before'), findsNothing);
 
-      // TaskDetailScreen shows '1 day before (default)'.
+      // TaskDetailScreen shows '1 day before (default) · At deadline' when early alert is still ahead.
       await tapText(tester, 'Default Deadline Task');
-      expect(find.text('1 day before (default)'), findsOneWidget);
+      expect(find.text('1 day before (default) · At deadline'), findsOneWidget);
+
+      // Default early reminder set to None -> shows 'At deadline (default)'.
+      await prefs.save(
+        AppPreferences.defaults.copyWith(clearDefaultTaskReminder: true),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('At deadline (default)'), findsOneWidget);
 
       // Pause Task reminders in Settings -> shows 'Off (reminders paused in Settings)'.
       await prefs.save(
@@ -777,15 +784,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Off (reminders paused in Settings)'), findsOneWidget);
 
-      // Re-enable with Manual only -> shows 'Off'.
-      await prefs.save(
-        AppPreferences.defaults.copyWith(
-          taskRemindersEnabled: true,
-          clearDefaultTaskReminder: true,
+      // Short-deadline task (due in 5h, early 1-day window passed) honestly shows 'At deadline'.
+      await prefs.save(AppPreferences.defaults);
+      final shortTaskId = await repository.createTask(
+        TaskDraft(
+          title: 'Five Hour Task',
+          dueAt: DateTime.now().add(const Duration(hours: 5)),
         ),
       );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TaskspaceApp)),
+      );
+      container.read(routerProvider).push('/tasks/$shortTaskId');
       await tester.pumpAndSettle();
-      expect(find.text('Off'), findsOneWidget);
+      expect(find.text('At deadline'), findsOneWidget);
     },
   );
 
@@ -821,7 +833,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Reminder: Off'));
       await tester.pumpAndSettle();
-      Navigator.of(tester.element(find.text('Default (1 day before)'))).pop();
+      Navigator.of(
+        tester.element(find.text('Default (1 day before + at deadline)')),
+      ).pop();
       await tester.pumpAndSettle();
       expect(find.text('Reminder: Off'), findsOneWidget);
 

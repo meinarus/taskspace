@@ -13,6 +13,7 @@ class FakeReminderScheduler implements ReminderScheduler {
   final List<ClassScheduleEntry> syncedSchedules = [];
   final List<int> cancelledScheduleIds = [];
   final Map<int, int> activeTaskOffsets = {};
+  final Set<int> activeTaskDeadlineIds = {};
   final Map<int, int> activeScheduleOffsets = {};
   int reconnectNotificationsShown = 0;
   int reconnectNotificationsCancelled = 0;
@@ -42,13 +43,19 @@ class FakeReminderScheduler implements ReminderScheduler {
     int? defaultMinutesBefore,
   }) async {
     syncedTasks.add(task);
-    final effective = resolveEffectiveReminderMinutes(
+    final now = _clock();
+    final effective = resolveEffectiveTaskReminderMinutes(
       task.reminderMinutesBefore,
       defaultMinutesBefore,
     );
     final remindAt = computeTaskReminderTime(
       task,
-      _clock(),
+      now,
+      defaultMinutesBefore: defaultMinutesBefore,
+    );
+    final deadlineAt = computeTaskDeadlineReminderTime(
+      task,
+      now,
       defaultMinutesBefore: defaultMinutesBefore,
     );
     if (effective == null || remindAt == null) {
@@ -56,12 +63,18 @@ class FakeReminderScheduler implements ReminderScheduler {
     } else {
       activeTaskOffsets[task.id] = effective;
     }
+    if (deadlineAt == null) {
+      activeTaskDeadlineIds.remove(task.id);
+    } else {
+      activeTaskDeadlineIds.add(task.id);
+    }
   }
 
   @override
   Future<void> cancelTaskReminder(int taskId) async {
     cancelledTaskIds.add(taskId);
     activeTaskOffsets.remove(taskId);
+    activeTaskDeadlineIds.remove(taskId);
   }
 
   @override
@@ -126,7 +139,12 @@ class FakeReminderScheduler implements ReminderScheduler {
         now,
         defaultMinutesBefore: defaultTaskMinutes,
       );
-      if (remindAt != null) {
+      final deadlineAt = computeTaskDeadlineReminderTime(
+        task,
+        now,
+        defaultMinutesBefore: defaultTaskMinutes,
+      );
+      if (remindAt != null || deadlineAt != null) {
         await syncTaskReminder(task, defaultMinutesBefore: defaultTaskMinutes);
       } else if (cancelUnscheduled) {
         await cancelTaskReminder(task.id);

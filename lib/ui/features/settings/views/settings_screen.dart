@@ -42,14 +42,21 @@ class SettingsScreen extends ConsumerWidget {
     required String title,
     required int? currentMinutes,
     required List<int> presets,
+    required String nullOptionLabel,
     required String atZeroLabel,
     required Future<void> Function(int? minutes) onSelected,
   }) async {
+    final normalizedCurrent =
+        currentMinutes != null &&
+            currentMinutes <= 0 &&
+            !presets.contains(currentMinutes)
+        ? null
+        : currentMinutes;
     final options = <_DefaultReminderSelection>[
       const _DefaultReminderSelection(null),
       for (final minutes in presets) _DefaultReminderSelection(minutes),
-      if (currentMinutes != null && !presets.contains(currentMinutes))
-        _DefaultReminderSelection(currentMinutes),
+      if (normalizedCurrent != null && !presets.contains(normalizedCurrent))
+        _DefaultReminderSelection(normalizedCurrent),
     ];
     final picked = await showModalBottomSheet<_DefaultReminderSelection>(
       context: context,
@@ -75,9 +82,9 @@ class SettingsScreen extends ConsumerWidget {
                     separatorBuilder: (_, _) => const SizedBox(height: 2),
                     itemBuilder: (context, index) {
                       final option = options[index];
-                      final selected = option.minutes == currentMinutes;
+                      final selected = option.minutes == normalizedCurrent;
                       final label = option.minutes == null
-                          ? 'Manual only'
+                          ? nullOptionLabel
                           : formatReminderOffset(
                               option.minutes,
                               atZeroLabel: atZeroLabel,
@@ -643,22 +650,27 @@ class SettingsScreen extends ConsumerWidget {
                       ],
                       SwitchListTile(
                         title: const Text('Task reminders'),
+                        subtitle: const Text('Notify when tasks are due'),
                         value: prefs.taskRemindersEnabled,
                         onChanged: settingsActions.setTaskRemindersEnabled,
                       ),
                       if (prefs.taskRemindersEnabled)
                         _ReminderLeadTimeRow(
                           rowKey: const Key('settings-default-task-reminder'),
-                          valueLabel: prefs.defaultTaskReminderMinutes == null
-                              ? 'Manual only'
+                          label: 'Default early reminder',
+                          valueLabel:
+                              prefs.defaultTaskReminderMinutes == null ||
+                                  prefs.defaultTaskReminderMinutes! <= 0
+                              ? 'None'
                               : formatReminderOffset(
                                   prefs.defaultTaskReminderMinutes,
                                 ),
                           onTap: () => _showDefaultReminderPicker(
                             context,
-                            title: 'Task reminder lead time',
+                            title: 'Default early reminder',
                             currentMinutes: prefs.defaultTaskReminderMinutes,
-                            presets: taskReminderPresets,
+                            presets: taskEarlyReminderPresets,
+                            nullOptionLabel: 'None',
                             atZeroLabel: 'At deadline',
                             onSelected:
                                 settingsActions.setDefaultTaskReminderMinutes,
@@ -673,6 +685,7 @@ class SettingsScreen extends ConsumerWidget {
                       if (prefs.classRemindersEnabled)
                         _ReminderLeadTimeRow(
                           rowKey: const Key('settings-default-class-reminder'),
+                          label: 'Default lead time',
                           valueLabel: prefs.defaultClassReminderMinutes == null
                               ? 'Manual only'
                               : formatReminderOffset(
@@ -684,6 +697,7 @@ class SettingsScreen extends ConsumerWidget {
                             title: 'Class reminder lead time',
                             currentMinutes: prefs.defaultClassReminderMinutes,
                             presets: classReminderPresets,
+                            nullOptionLabel: 'Manual only',
                             atZeroLabel: 'At class time',
                             onSelected:
                                 settingsActions.setDefaultClassReminderMinutes,
@@ -780,11 +794,13 @@ class _DefaultReminderSelection {
 class _ReminderLeadTimeRow extends StatelessWidget {
   const _ReminderLeadTimeRow({
     required this.rowKey,
+    required this.label,
     required this.valueLabel,
     required this.onTap,
   });
 
   final Key rowKey;
+  final String label;
   final String valueLabel;
   final VoidCallback onTap;
 
@@ -801,7 +817,7 @@ class _ReminderLeadTimeRow extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Default lead time',
+                label,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

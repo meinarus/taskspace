@@ -71,13 +71,26 @@ class TaskDetailScreen extends ConsumerWidget {
     if (task.reminderMinutesBefore == reminderMutedSentinel) {
       return 'Off';
     }
-    if (task.reminderMinutesBefore != null) {
-      return formatReminderOffset(task.reminderMinutesBefore);
+    final isDefault = task.reminderMinutesBefore == null;
+    final effectiveMinutes = resolveEffectiveTaskReminderMinutes(
+      task.reminderMinutesBefore,
+      prefs.defaultTaskReminderMinutes,
+    )!;
+    if (effectiveMinutes == 0) {
+      return isDefault ? 'At deadline (default)' : 'At deadline only';
     }
-    if (prefs.defaultTaskReminderMinutes != null) {
-      return '${formatReminderOffset(prefs.defaultTaskReminderMinutes)} (default)';
+    final now = DateTime.now();
+    final dueAt = task.dueAt;
+    if (!task.isCompleted &&
+        dueAt != null &&
+        dueAt.isAfter(now) &&
+        !dueAt.subtract(Duration(minutes: effectiveMinutes)).isAfter(now)) {
+      return 'At deadline';
     }
-    return 'Off';
+    final earlyLabel = formatReminderOffset(effectiveMinutes);
+    return isDefault
+        ? '$earlyLabel (default) · At deadline'
+        : '$earlyLabel · At deadline';
   }
 
   @override
@@ -219,10 +232,7 @@ class TaskDetailScreen extends ConsumerWidget {
                               icon:
                                   !prefs.taskRemindersEnabled ||
                                       task.reminderMinutesBefore ==
-                                          reminderMutedSentinel ||
-                                      (task.reminderMinutesBefore == null &&
-                                          prefs.defaultTaskReminderMinutes ==
-                                              null)
+                                          reminderMutedSentinel
                                   ? Icons.notifications_off_outlined
                                   : Icons.notifications_none_outlined,
                               label: 'Reminder',

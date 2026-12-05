@@ -189,9 +189,11 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
     final organizationReady =
         ref.watch(organizationCatalogProvider).asData != null;
     final prefs = ref.watch(appPreferencesProvider);
-    final defaultReminderLabel = prefs.defaultTaskReminderMinutes == null
-        ? 'Default (Manual only)'
-        : 'Default (${formatReminderOffset(prefs.defaultTaskReminderMinutes)})';
+    final defaultEarlyMinutes = prefs.defaultTaskReminderMinutes;
+    final defaultReminderLabel =
+        defaultEarlyMinutes == null || defaultEarlyMinutes <= 0
+        ? 'Default (At deadline)'
+        : 'Default (${formatTaskReminderSchedule(defaultEarlyMinutes)})';
     final effectiveReminderValue = normalizeTaskReminderForDeadline(
       _dueAt,
       _reminderMinutesBefore,
@@ -439,7 +441,9 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                                         DropdownMenuItem<int?>(
                                           value: minutes,
                                           child: Text(
-                                            formatReminderOffset(minutes),
+                                            formatTaskReminderSchedule(minutes),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
                                       if (effectiveReminderValue != null &&
@@ -451,9 +455,11 @@ class _TaskFormScreenState extends ConsumerState<TaskFormScreen> {
                                         DropdownMenuItem<int?>(
                                           value: effectiveReminderValue,
                                           child: Text(
-                                            formatReminderOffset(
+                                            formatTaskReminderSchedule(
                                               effectiveReminderValue,
                                             ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
                                     ],

@@ -133,7 +133,6 @@ class MemoryTaskRepository implements TaskRepository {
     List<BrightspaceCourseworkItem> items,
     DateTime syncedAt, {
     BrightspaceImportFolders? importFolders,
-    int? defaultTaskReminderMinutes,
   }) async {
     _checkWrite();
     final existingByKey = <(String, BrightspaceItemKind, String), PlannerTask>{
@@ -228,16 +227,6 @@ class MemoryTaskRepository implements TaskRepository {
       final existing = existingByKey[key];
       if (existing == null) {
         final targetFolderId = await resolveNewItemFolderId(item.kind);
-        int? initialReminderMinutes;
-        if (completedAt == null &&
-            dueAt != null &&
-            dueAt.isAfter(syncedAt) &&
-            defaultTaskReminderMinutes != null &&
-            !dueAt
-                .subtract(Duration(minutes: defaultTaskReminderMinutes))
-                .isAfter(syncedAt)) {
-          initialReminderMinutes = 0;
-        }
         final id = _nextId++;
         _brightspaceSourceNotes[id] = notes;
         records[id] = PlannerTask(
@@ -251,7 +240,7 @@ class MemoryTaskRepository implements TaskRepository {
           updatedAt: syncedAt,
           completedAt: completedAt,
           folderId: targetFolderId,
-          reminderMinutesBefore: initialReminderMinutes,
+          reminderMinutesBefore: null,
           brightspaceOrigin: origin,
           brightspaceCourseId: item.courseId,
           brightspaceItemKind: item.kind,

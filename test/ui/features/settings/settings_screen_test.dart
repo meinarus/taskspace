@@ -430,19 +430,27 @@ void main() {
 
       await tester.tap(taskRow);
       await tester.pumpAndSettle();
-      await tapSheetOption('1 hour before');
-      expect(preferences.current.defaultTaskReminderMinutes, 60);
+      await tapSheetOption('2 days before');
+      expect(preferences.current.defaultTaskReminderMinutes, 2880);
       expect(reminderScheduler.activeTaskOffsets, {
-        inheritedTaskId: 60,
+        inheritedTaskId: 2880,
         customTaskId: 15,
+      });
+      expect(reminderScheduler.activeTaskDeadlineIds, {
+        inheritedTaskId,
+        customTaskId,
       });
 
       await tester.tap(taskRow);
       await tester.pumpAndSettle();
-      await tapSheetOption('Manual only');
+      await tapSheetOption('None');
       expect(preferences.current.defaultTaskReminderMinutes, isNull);
-      expect(reminderScheduler.activeTaskOffsets, {customTaskId: 15});
-      expect(reminderScheduler.cancelledTaskIds, contains(inheritedTaskId));
+      // None = At deadline only for inherited task, custom task retains early + deadline.
+      expect(reminderScheduler.activeTaskOffsets, {
+        inheritedTaskId: 0,
+        customTaskId: 15,
+      });
+      expect(reminderScheduler.activeTaskDeadlineIds, {customTaskId});
 
       // Change default class lead time: 15 minutes before -> 30 minutes before -> Manual only.
       final classRow = find.byKey(const Key('settings-default-class-reminder'));

@@ -96,7 +96,7 @@ class AppPreferences {
     reconnectNotificationsEnabled: json['reconnectNotificationsEnabled'] is bool
         ? json['reconnectNotificationsEnabled']! as bool
         : true,
-    defaultTaskReminderMinutes: _parseOptionalMinutes(
+    defaultTaskReminderMinutes: _parseOptionalTaskEarlyMinutes(
       json,
       'defaultTaskReminderMinutes',
       reminder.defaultTaskReminderMinutes,
@@ -107,6 +107,16 @@ class AppPreferences {
       reminder.defaultClassReminderMinutes,
     ),
   );
+
+  static int? _parseOptionalTaskEarlyMinutes(
+    Map<String, Object?> json,
+    String key,
+    int fallback,
+  ) {
+    final parsed = _parseOptionalMinutes(json, key, fallback);
+    if (parsed == null || parsed <= 0) return null;
+    return parsed;
+  }
 
   @override
   bool operator ==(Object other) =>

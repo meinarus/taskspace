@@ -292,9 +292,9 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
     final defaultMinutes = ref
         .read(appPreferencesProvider)
         .defaultTaskReminderMinutes;
-    final defaultLabel = defaultMinutes == null
-        ? 'Default (Manual only)'
-        : 'Default (${formatReminderOffset(defaultMinutes)})';
+    final defaultLabel = defaultMinutes == null || defaultMinutes <= 0
+        ? 'Default (At deadline)'
+        : 'Default (${formatTaskReminderSchedule(defaultMinutes)})';
     final picked = await _showOptionSheet<_ReminderChoice>(
       title: 'Reminder',
       current: _ReminderChoice(_reminderMinutesBefore),
@@ -312,7 +312,7 @@ class _QuickAddTaskSheetState extends ConsumerState<_QuickAddTaskSheet> {
         for (final minutes in taskReminderPresets)
           _PickerOption(
             value: _ReminderChoice(minutes),
-            label: formatReminderOffset(minutes),
+            label: formatTaskReminderSchedule(minutes),
             leading: const Icon(Icons.notifications_none_outlined, size: 20),
           ),
       ],

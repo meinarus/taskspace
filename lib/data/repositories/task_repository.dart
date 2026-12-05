@@ -28,6 +28,5 @@ abstract class TaskRepository {
     List<BrightspaceCourseworkItem> items,
     DateTime syncedAt, {
     BrightspaceImportFolders? importFolders,
-    int? defaultTaskReminderMinutes,
   });
 }

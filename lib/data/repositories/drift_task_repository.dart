@@ -210,7 +210,6 @@ class DriftTaskRepository implements TaskRepository {
     List<BrightspaceCourseworkItem> items,
     DateTime syncedAt, {
     BrightspaceImportFolders? importFolders,
-    int? defaultTaskReminderMinutes,
   }) {
     return _database.transaction(() async {
       final subjectRows = await _database.select(_database.subjects).get();
@@ -334,18 +333,6 @@ class DriftTaskRepository implements TaskRepository {
         final existing = existingByKey[key];
         if (existing == null) {
           final targetFolderId = await resolveNewItemFolderId(item.kind);
-          int? initialReminderMinutes;
-          if (completedAt == null &&
-              dueAt != null &&
-              dueAt.isAfter(syncedAt) &&
-              defaultTaskReminderMinutes != null &&
-              !dueAt
-                  .subtract(Duration(minutes: defaultTaskReminderMinutes))
-                  .isAfter(syncedAt)) {
-            // Default lead time already elapsed before this late import;
-            // persist At deadline (0) atomically inside the INSERT transaction.
-            initialReminderMinutes = 0;
-          }
           final insertedId = await _database
               .into(_database.tasks)
               .insert(
@@ -360,7 +347,7 @@ class DriftTaskRepository implements TaskRepository {
                   completedAt: Value(completedAt),
                   subjectId: Value(courseSubjectId),
                   folderId: Value(targetFolderId),
-                  reminderMinutesBefore: Value(initialReminderMinutes),
+                  reminderMinutesBefore: const Value(null),
                   brightspaceOrigin: Value(origin),
                   brightspaceCourseId: Value(item.courseId),
                   brightspaceItemKind: Value(item.kind),

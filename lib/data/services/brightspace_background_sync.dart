@@ -136,15 +136,6 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
       dbReplaceEpoch,
     );
 
-    AppPreferences initialPrefs = AppPreferences.defaults;
-    if (preferencesRepository != null) {
-      try {
-        initialPrefs = await preferencesRepository.load(forceRefresh: true);
-      } catch (_) {
-        initialPrefs = AppPreferences.defaults;
-      }
-    }
-
     await organization?.ensureItems(
       OrganizationKind.subject,
       currentAccount.selectedCourses.map((course) => course.name),
@@ -154,7 +145,6 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
       filteredItems,
       now,
       importFolders: reconciledFolders,
-      defaultTaskReminderMinutes: initialPrefs.defaultTaskReminderMinutes,
     );
 
     // Reconcile alarms under the shared reminders mutex (strictly after
@@ -164,7 +154,7 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
       final alarmLock = remindersMutex ?? sharedRemindersMutex;
       await alarmLock.synchronized(() async {
         final freshPrefs = preferencesRepository == null
-            ? initialPrefs
+            ? AppPreferences.defaults
             : await preferencesRepository.load(forceRefresh: true);
         final cancelledIds = <int>{
           ...counts.completedTaskIds,

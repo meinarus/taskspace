@@ -1165,6 +1165,13 @@ void main() {
     await container
         .read(settingsActionsProvider.notifier)
         .setDefaultTaskReminderMinutes(null);
+    expect(reminders.activeTaskOffsets, {importedHw2.id: 0});
+    expect(reminders.activeTaskDeadlineIds, isEmpty);
+
+    await container
+        .read(settingsActionsProvider.notifier)
+        .setTaskRemindersEnabled(false);
     expect(reminders.activeTaskOffsets, isEmpty);
+    expect(reminders.activeTaskDeadlineIds, isEmpty);
   });
 }

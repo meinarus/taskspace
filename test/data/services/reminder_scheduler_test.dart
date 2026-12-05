@@ -7,13 +7,23 @@ import 'package:taskspace/domain/models/reminder.dart';
 import '../../support/fake_reminder_scheduler.dart';
 
 void main() {
-  test('Task and class notification IDs never collide', () {
-    final ids = <int>{};
-    for (var i = 1; i <= 100; i++) {
-      expect(ids.add(taskNotificationId(i)), isTrue);
-      expect(ids.add(scheduleNotificationId(i)), isTrue);
-    }
-  });
+  test(
+    'Task, task-deadline, class, and reconnect notification IDs never collide',
+    () {
+      final ids = <int>{brightspaceReconnectNotificationId};
+      for (var i = 1; i <= 100; i++) {
+        final taskId = taskNotificationId(i);
+        final deadlineId = taskDeadlineNotificationId(i);
+        final classId = scheduleNotificationId(i);
+        expect(taskId, greaterThanOrEqualTo(0));
+        expect(deadlineId, greaterThanOrEqualTo(0));
+        expect(classId, greaterThanOrEqualTo(0));
+        expect(ids.add(taskId), isTrue);
+        expect(ids.add(deadlineId), isTrue);
+        expect(ids.add(classId), isTrue);
+      }
+    },
+  );
 
   test(
     'computeTaskReminderTime handles due dates, completion, and past times',
@@ -118,6 +128,11 @@ void main() {
     expect(formatReminderOffset(15), '15 minutes before');
     expect(formatReminderOffset(60), '1 hour before');
     expect(formatReminderOffset(1440), '1 day before');
+    expect(formatReminderOffset(2880), '2 days before');
+    expect(formatReminderOffset(10080), '1 week before');
+    expect(formatTaskReminderSchedule(0), 'At deadline only');
+    expect(formatTaskReminderSchedule(1440), '1 day before + at deadline');
+    expect(formatTaskReminderSchedule(10080), '1 week before + at deadline');
   });
 
   test('default resolution, mute sentinel, and notification body offsets behave consistently', () {
@@ -162,9 +177,10 @@ void main() {
       computeTaskReminderTime(inheritedTask, now, defaultMinutesBefore: 1440),
       DateTime(2026, 11, 23, 12, 0),
     );
+    // When default early reminder is None (null), tasks still alert at deadline.
     expect(
       computeTaskReminderTime(inheritedTask, now, defaultMinutesBefore: null),
-      isNull,
+      due,
     );
 
     final mutedTask = PlannerTask(
@@ -314,8 +330,9 @@ void main() {
     expect(scheduler.activeScheduleOffsets, {10: 15, 11: 30});
     expect(scheduler.cancelledTaskIds, contains(3));
 
-    // 2. Switching defaults to Manual only (null) cancels inherited (1, 10)
-    // while preserving custom overrides (2, 11).
+    // 2. Switching task default early reminder to None (null) keeps inherited
+    // tasks alerting at deadline (0) without secondary slot, while switching
+    // class default to Manual only (null) cancels inherited class (10).
     scheduler.cancelledTaskIds.clear();
     scheduler.cancelledScheduleIds.clear();
     await scheduler.resyncAll(
@@ -326,9 +343,10 @@ void main() {
       defaultTaskMinutes: null,
       defaultClassMinutes: null,
     );
-    expect(scheduler.activeTaskOffsets, {2: 60});
+    expect(scheduler.activeTaskOffsets, {1: 0, 2: 60});
+    expect(scheduler.activeTaskDeadlineIds, {2});
     expect(scheduler.activeScheduleOffsets, {11: 30});
-    expect(scheduler.cancelledTaskIds, containsAll([1, 3]));
+    expect(scheduler.cancelledTaskIds, contains(3));
     expect(scheduler.cancelledTaskIds, isNot(contains(2)));
     expect(scheduler.cancelledScheduleIds, contains(10));
     expect(scheduler.cancelledScheduleIds, isNot(contains(11)));
@@ -345,9 +363,153 @@ void main() {
       defaultClassMinutes: 15,
     );
     expect(scheduler.activeTaskOffsets, isEmpty);
+    expect(scheduler.activeTaskDeadlineIds, isEmpty);
     expect(scheduler.activeScheduleOffsets, isEmpty);
     expect(scheduler.cancelledTaskIds, containsAll([1, 2, 3]));
     expect(scheduler.cancelledScheduleIds, containsAll([10, 11]));
+  });
+
+  test('Apple Reminders model fires early + deadline alerts, covers late tasks, dedupes At deadline only, and respects mute and None early default', () async {
+    final now = DateTime(2026, 12, 1, 10, 0);
+    final scheduler = FakeReminderScheduler(clock: () => now);
+
+    final futureDefaultTask = PlannerTask(
+      id: 1,
+      title: 'Essay',
+      notes: '',
+      dueAt: now.add(const Duration(days: 3)),
+      priority: TaskPriority.medium,
+      isCompleted: false,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+      reminderMinutesBefore: null,
+    );
+    final lateDefaultTask = PlannerTask(
+      id: 2,
+      title: 'Same-day Homework',
+      notes: '',
+      dueAt: now.add(const Duration(hours: 6)),
+      priority: TaskPriority.medium,
+      isCompleted: false,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+      reminderMinutesBefore: null,
+    );
+    final atDeadlineTask = PlannerTask(
+      id: 3,
+      title: 'Zero Offset Task',
+      notes: '',
+      dueAt: now.add(const Duration(days: 2)),
+      priority: TaskPriority.medium,
+      isCompleted: false,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+      reminderMinutesBefore: 0,
+    );
+    final mutedTask = PlannerTask(
+      id: 4,
+      title: 'Muted Task',
+      notes: '',
+      dueAt: now.add(const Duration(days: 2)),
+      priority: TaskPriority.medium,
+      isCompleted: false,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+      reminderMinutesBefore: reminderMutedSentinel,
+    );
+    final customTask = PlannerTask(
+      id: 5,
+      title: 'Custom 1h Task',
+      notes: '',
+      dueAt: now.add(const Duration(days: 2)),
+      priority: TaskPriority.medium,
+      isCompleted: false,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+      reminderMinutesBefore: 60,
+    );
+
+    expect(
+      computeTaskDeadlineReminderTime(
+        futureDefaultTask,
+        now,
+        defaultMinutesBefore: 1440,
+      ),
+      futureDefaultTask.dueAt,
+    );
+    expect(
+      computeTaskDeadlineReminderTime(
+        lateDefaultTask,
+        now,
+        defaultMinutesBefore: 1440,
+      ),
+      lateDefaultTask.dueAt,
+    );
+    // Deduped when effective offset is 0 (At deadline only or default None).
+    expect(
+      computeTaskDeadlineReminderTime(
+        atDeadlineTask,
+        now,
+        defaultMinutesBefore: 1440,
+      ),
+      isNull,
+    );
+    expect(
+      computeTaskDeadlineReminderTime(
+        futureDefaultTask,
+        now,
+        defaultMinutesBefore: null,
+      ),
+      isNull,
+    );
+    expect(
+      computeTaskDeadlineReminderTime(
+        mutedTask,
+        now,
+        defaultMinutesBefore: 1440,
+      ),
+      isNull,
+    );
+
+    final allTasks = [
+      futureDefaultTask,
+      lateDefaultTask,
+      atDeadlineTask,
+      mutedTask,
+      customTask,
+    ];
+
+    // 1. Default early reminder = 1 day (1440):
+    // - id 1: 1 day early + at deadline
+    // - id 2 (due in 6h): early time passed (skipped), still fires at deadline
+    // - id 3 (At deadline only): primary at deadline (0), secondary deduped
+    // - id 4 (Muted): zero alerts
+    // - id 5 (Custom 1h): 1h early + at deadline
+    await scheduler.resyncAll(
+      tasks: allTasks,
+      schedules: const [],
+      defaultTaskMinutes: 1440,
+    );
+    expect(scheduler.activeTaskOffsets, {1: 1440, 3: 0, 5: 60});
+    expect(scheduler.activeTaskDeadlineIds, {1, 2, 5});
+
+    // 2. Default early reminder = None (null):
+    // - id 1 & id 2: single alert at deadline (0), secondary deduped
+    // - id 3: single alert at deadline (0)
+    // - id 4: muted (zero alerts)
+    // - id 5: keeps custom 1h early + at deadline
+    await scheduler.resyncAll(
+      tasks: allTasks,
+      schedules: const [],
+      defaultTaskMinutes: null,
+    );
+    expect(scheduler.activeTaskOffsets, {1: 0, 2: 0, 3: 0, 5: 60});
+    expect(scheduler.activeTaskDeadlineIds, {5});
   });
 
   testWidgets(
