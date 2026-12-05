@@ -85,14 +85,23 @@ DateTime? computeNextClassReminderTime(
     defaultMinutesBefore,
   );
   if (minutesBefore == null) return null;
-  final todayStart = DateTime(now.year, now.month, now.day);
   final daysAhead = (entry.day.isoDay - now.weekday + 7) % 7;
-  final classStart = todayStart.add(
-    Duration(days: daysAhead, minutes: entry.startMinutes),
+  final classStart = DateTime(
+    now.year,
+    now.month,
+    now.day + daysAhead,
+    entry.startMinutes ~/ 60,
+    entry.startMinutes % 60,
   );
   var remindAt = classStart.subtract(Duration(minutes: minutesBefore));
   while (!remindAt.isAfter(now)) {
-    remindAt = remindAt.add(const Duration(days: 7));
+    remindAt = DateTime(
+      remindAt.year,
+      remindAt.month,
+      remindAt.day + 7,
+      remindAt.hour,
+      remindAt.minute,
+    );
   }
   return remindAt;
 }
@@ -119,10 +128,12 @@ class LocalReminderScheduler implements ReminderScheduler {
   static const _brightspaceChannelDescription =
       'Notifications when your Brightspace session expires';
 
+  static const _timezoneChannel = MethodChannel('taskspace/timezone');
+
   final FlutterLocalNotificationsPlugin _plugin;
   final DateTime Function() _clock;
   bool _initialized = false;
-  late tz.Location _location;
+  tz.Location _location = tz.UTC;
 
   static bool get _isSupportedPlatform {
     if (kIsWeb) return false;
@@ -131,11 +142,28 @@ class LocalReminderScheduler implements ReminderScheduler {
         defaultTargetPlatform == TargetPlatform.macOS;
   }
 
+  Future<String?> _readPlatformTimeZoneId() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return null;
+    }
+    try {
+      final id = await _timezoneChannel.invokeMethod<String>(
+        'getLocalTimezone',
+      );
+      if (id == null || id.trim().isEmpty) return null;
+      return id.trim();
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } on Error {
+      return null;
+    }
+  }
+
   Future<bool> _ensureInitialized() async {
     if (!_isSupportedPlatform) return false;
     if (_initialized) return true;
-    tz_data.initializeTimeZones();
-    _location = _resolveLocalLocation(_clock());
     try {
       final initialized = await _plugin.initialize(
         settings: const InitializationSettings(
@@ -143,6 +171,12 @@ class LocalReminderScheduler implements ReminderScheduler {
         ),
       );
       if (initialized != true) return false;
+      tz_data.initializeTimeZones();
+      final platformTzId = await _readPlatformTimeZoneId();
+      _location = resolveLocalLocation(
+        _clock(),
+        platformTimeZoneId: platformTzId,
+      );
       _initialized = true;
       return true;
     } on MissingPluginException {
@@ -167,17 +201,42 @@ class LocalReminderScheduler implements ReminderScheduler {
     }
   }
 
-  static tz.Location _resolveLocalLocation(DateTime now) {
-    final targetOffset = now.timeZoneOffset;
-    final targetName = now.timeZoneName;
+  @visibleForTesting
+  static tz.Location resolveLocalLocation(
+    DateTime now, {
+    String? platformTimeZoneId,
+    Duration? offsetOverride,
+    String? timeZoneNameOverride,
+  }) {
+    if (platformTimeZoneId != null &&
+        tz.timeZoneDatabase.locations.containsKey(platformTimeZoneId)) {
+      return tz.getLocation(platformTimeZoneId);
+    }
+    final targetOffset = offsetOverride ?? now.timeZoneOffset;
+    final nowEpochMs = now.millisecondsSinceEpoch;
+    if (targetOffset.inMinutes % 60 == 0) {
+      final hours = targetOffset.inHours;
+      if (hours == 0) return tz.UTC;
+      // IANA Etc/GMT uses inverted POSIX sign: Etc/GMT-8 == UTC+08:00.
+      final etcName = hours > 0 ? 'Etc/GMT-$hours' : 'Etc/GMT+${-hours}';
+      if (tz.timeZoneDatabase.locations.containsKey(etcName)) {
+        final candidate = tz.getLocation(etcName);
+        if (candidate.timeZone(nowEpochMs).offset == targetOffset) {
+          return candidate;
+        }
+      }
+    }
+    final targetName = timeZoneNameOverride ?? now.timeZoneName;
     for (final location in tz.timeZoneDatabase.locations.values) {
-      final zone = location.currentTimeZone;
+      if (location.name.startsWith('Antarctica/')) continue;
+      final zone = location.timeZone(nowEpochMs);
       if (zone.offset == targetOffset && zone.abbreviation == targetName) {
         return location;
       }
     }
     for (final location in tz.timeZoneDatabase.locations.values) {
-      if (location.currentTimeZone.offset == targetOffset) {
+      if (location.name.startsWith('Antarctica/')) continue;
+      if (location.timeZone(nowEpochMs).offset == targetOffset) {
         return location;
       }
     }
@@ -398,6 +457,11 @@ class LocalReminderScheduler implements ReminderScheduler {
       return;
     }
     if (!await _ensureInitialized()) return;
+    final platformTzId = await _readPlatformTimeZoneId();
+    _location = resolveLocalLocation(
+      _clock(),
+      platformTimeZoneId: platformTzId,
+    );
     await _runPlugin(() async {
       final scheduleMode = await _androidScheduleMode();
       final offsetText = formatReminderOffset(

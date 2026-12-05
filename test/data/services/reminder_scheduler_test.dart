@@ -3,6 +3,7 @@ import 'package:taskspace/data/services/reminder_scheduler.dart';
 import 'package:taskspace/domain/models/class_schedule.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/reminder.dart';
+import 'package:timezone/data/latest.dart' as tz_data;
 
 import '../../support/fake_reminder_scheduler.dart';
 
@@ -570,6 +571,53 @@ void main() {
       cancelUnscheduled: false,
     );
     expect(scheduler.cancelledTaskIds, contains(1));
+  });
+
+  test('resolveLocalLocation prefers platform IANA zone and avoids Antarctica/Casey', () {
+    tz_data.initializeTimeZones();
+    final now = DateTime.utc(2026, 12, 5, 12, 0);
+
+    final manila = LocalReminderScheduler.resolveLocalLocation(
+      now,
+      platformTimeZoneId: 'Asia/Manila',
+    );
+    expect(manila.name, 'Asia/Manila');
+
+    // Whole-hour offset fallback without platform ID resolves to Etc/GMT-8
+    // (never Antarctica/Casey, whose offset changed in tzdata 2023c).
+    final plusEight = LocalReminderScheduler.resolveLocalLocation(
+      now,
+      offsetOverride: const Duration(hours: 8),
+      timeZoneNameOverride: 'PST',
+    );
+    expect(plusEight.name, 'Etc/GMT-8');
+    expect(
+      plusEight.timeZone(now.millisecondsSinceEpoch).offset,
+      const Duration(hours: 8),
+    );
+
+    final minusFive = LocalReminderScheduler.resolveLocalLocation(
+      now,
+      offsetOverride: const Duration(hours: -5),
+      timeZoneNameOverride: 'EST',
+    );
+    expect(minusFive.name, 'Etc/GMT+5');
+    expect(
+      minusFive.timeZone(now.millisecondsSinceEpoch).offset,
+      const Duration(hours: -5),
+    );
+
+    // Fractional-hour offset avoids Antarctica/* zones as well.
+    final india = LocalReminderScheduler.resolveLocalLocation(
+      now,
+      offsetOverride: const Duration(hours: 5, minutes: 30),
+      timeZoneNameOverride: 'IST',
+    );
+    expect(india.name, isNot(startsWith('Antarctica/')));
+    expect(
+      india.timeZone(now.millisecondsSinceEpoch).offset,
+      const Duration(hours: 5, minutes: 30),
+    );
   });
 
   testWidgets(

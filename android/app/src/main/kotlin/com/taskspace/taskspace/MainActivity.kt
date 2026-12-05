@@ -9,6 +9,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.util.TimeZone
 
 class MainActivity : FlutterActivity() {
     private var pendingExportResult: MethodChannel.Result? = null
@@ -85,6 +86,14 @@ class MainActivity : FlutterActivity() {
                         }
                         startActivityForResult(intent, REQUEST_IMPORT_BACKUP)
                     }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "taskspace/timezone")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getLocalTimezone" -> result.success(TimeZone.getDefault().id)
                     else -> result.notImplemented()
                 }
             }
