@@ -16,16 +16,34 @@ class MemoryScheduleRepository implements ScheduleRepository {
   int _nextId = 1;
   bool failWrites = false;
 
-  List<ClassScheduleEntry> get _sorted => records.values.toList()
-    ..sort((a, b) {
-      final day = a.day.isoDay.compareTo(b.day.isoDay);
-      if (day != 0) return day;
-      final start = a.startMinutes.compareTo(b.startMinutes);
-      if (start != 0) return start;
-      final end = a.endMinutes.compareTo(b.endMinutes);
-      if (end != 0) return end;
-      return a.id.compareTo(b.id);
-    });
+  List<ClassScheduleEntry> get _sorted =>
+      records.values.map((entry) {
+        final liveName = _organization.catalog.nameOf(
+          OrganizationKind.subject,
+          entry.subjectId,
+        );
+        if (liveName == null || liveName == entry.subjectName) return entry;
+        return ClassScheduleEntry(
+          id: entry.id,
+          subjectId: entry.subjectId,
+          subjectName: liveName,
+          day: entry.day,
+          startMinutes: entry.startMinutes,
+          endMinutes: entry.endMinutes,
+          location: entry.location,
+          reminderMinutesBefore: entry.reminderMinutesBefore,
+          createdAt: entry.createdAt,
+          updatedAt: entry.updatedAt,
+        );
+      }).toList()..sort((a, b) {
+        final day = a.day.isoDay.compareTo(b.day.isoDay);
+        if (day != 0) return day;
+        final start = a.startMinutes.compareTo(b.startMinutes);
+        if (start != 0) return start;
+        final end = a.endMinutes.compareTo(b.endMinutes);
+        if (end != 0) return end;
+        return a.id.compareTo(b.id);
+      });
 
   @override
   Stream<List<ClassScheduleEntry>> watchSchedules() =>
@@ -34,6 +52,9 @@ class MemoryScheduleRepository implements ScheduleRepository {
         final subscription = _changes.stream.listen(controller.add);
         controller.onCancel = subscription.cancel;
       });
+
+  @override
+  Future<List<ClassScheduleEntry>> listSchedules() async => _sorted;
 
   @override
   Future<ClassScheduleEntry?> getSchedule(int id) async => records[id];

@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../data/repositories/schedule_repository.dart';
 import '../../../../domain/models/class_schedule.dart';
-import '../../settings/view_models/settings_providers.dart';
 
 final schedulesProvider = StreamProvider.autoDispose<List<ClassScheduleEntry>>((
   ref,
@@ -30,19 +29,8 @@ class ScheduleActions extends Notifier<AsyncValue<void>> {
     state = const AsyncLoading();
     try {
       final repository = ref.read(scheduleRepositoryProvider);
-      final scheduler = ref.read(reminderSchedulerProvider);
       final ids = await repository.createSchedules(drafts);
-      final enabled = ref.read(appPreferencesProvider).classRemindersEnabled;
-      for (final id in ids) {
-        final created = await repository.getSchedule(id);
-        if (created != null) {
-          if (enabled) {
-            await scheduler.syncScheduleReminder(created);
-          } else {
-            await scheduler.cancelScheduleReminder(created.id);
-          }
-        }
-      }
+      await _reconcileScheduleReminders(ids);
       if (ref.mounted) state = const AsyncData(null);
       return ids;
     } catch (error, stackTrace) {
@@ -54,21 +42,37 @@ class ScheduleActions extends Notifier<AsyncValue<void>> {
   Future<bool> updateSchedule(int id, ClassScheduleDraft draft) =>
       _changeSchedule(id, (repo) async {
         await repo.updateSchedule(id, draft);
-        final updated = await repo.getSchedule(id);
-        if (updated != null) {
-          final scheduler = ref.read(reminderSchedulerProvider);
-          if (ref.read(appPreferencesProvider).classRemindersEnabled) {
-            await scheduler.syncScheduleReminder(updated);
-          } else {
-            await scheduler.cancelScheduleReminder(updated.id);
-          }
-        }
+        await _reconcileScheduleReminders([id]);
       });
 
   Future<bool> deleteSchedule(int id) => _changeSchedule(id, (repo) async {
     await repo.deleteSchedule(id);
-    await ref.read(reminderSchedulerProvider).cancelScheduleReminder(id);
+    await ref.read(remindersMutexProvider).synchronized(() async {
+      await ref.read(reminderSchedulerProvider).cancelScheduleReminder(id);
+    });
   });
+
+  Future<void> _reconcileScheduleReminders(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final mutex = ref.read(remindersMutexProvider);
+    final repository = ref.read(scheduleRepositoryProvider);
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
+    final scheduler = ref.read(reminderSchedulerProvider);
+    await mutex.synchronized(() async {
+      final prefs = await prefsRepo.load(forceRefresh: true);
+      for (final id in ids) {
+        final fresh = await repository.getSchedule(id);
+        if (fresh == null || !prefs.classRemindersEnabled) {
+          await scheduler.cancelScheduleReminder(id);
+        } else {
+          await scheduler.syncScheduleReminder(
+            fresh,
+            defaultMinutesBefore: prefs.defaultClassReminderMinutes,
+          );
+        }
+      }
+    });
+  }
 
   Future<bool> _changeSchedule(
     int id,

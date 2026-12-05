@@ -4,12 +4,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
+import 'package:taskspace/domain/models/app_preferences.dart';
 import 'package:taskspace/domain/models/class_schedule.dart';
+import 'package:taskspace/domain/models/reminder.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 
 import '../../../support/brightspace_fakes.dart';
 import '../../../support/fake_reminder_scheduler.dart';
 import '../../../support/memory_organization_repository.dart';
+import '../../../support/memory_preferences_repository.dart';
 import '../../../support/memory_schedule_repository.dart';
 import '../../../support/memory_task_repository.dart';
 
@@ -17,6 +20,7 @@ void main() {
   late MemoryTaskRepository tasks;
   late MemoryOrganizationRepository organization;
   late MemoryScheduleRepository schedules;
+  late MemoryPreferencesRepository preferences;
   late FakeBrightspaceApi api;
   late BrightspaceRepository brightspace;
   late FakeReminderScheduler reminderScheduler;
@@ -25,6 +29,7 @@ void main() {
     tasks = MemoryTaskRepository();
     organization = MemoryOrganizationRepository();
     schedules = MemoryScheduleRepository(organization);
+    preferences = MemoryPreferencesRepository();
     api = FakeBrightspaceApi();
     brightspace = BrightspaceRepository(
       api: api,
@@ -35,6 +40,7 @@ void main() {
 
   tearDown(() async {
     api.close();
+    await preferences.close();
     await schedules.close();
     await organization.close();
     await tasks.close();
@@ -69,6 +75,7 @@ void main() {
           brightspaceSyncSchedulerProvider.overrideWithValue(
             FakeBrightspaceSyncScheduler(),
           ),
+          preferencesRepositoryProvider.overrideWithValue(preferences),
           reminderSchedulerProvider.overrideWithValue(reminderScheduler),
         ],
         child: largeText
@@ -212,7 +219,7 @@ void main() {
       await tap(tester, find.byType(DropdownButtonFormField<int>));
       await tap(tester, find.text('Operating Systems').last);
 
-      await tap(tester, find.byType(Switch));
+      await tap(tester, find.byKey(const ValueKey('schedule-reminder-15')));
       await tap(tester, find.text('Save'));
 
       expect(schedules.records, hasLength(1));
@@ -225,14 +232,18 @@ void main() {
       );
 
       await tap(tester, find.text('Operating Systems'));
-      await tap(tester, find.byType(Switch));
+      await tap(tester, find.byKey(const ValueKey('schedule-reminder-off')));
       await tap(tester, find.text('Save'));
 
-      expect(schedules.records.values.single.reminderMinutesBefore, isNull);
+      expect(
+        schedules.records.values.single.reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
       expect(find.text('15m'), findsNothing);
+      expect(find.text('-1m'), findsNothing);
       expect(
         reminderScheduler.syncedSchedules.last.reminderMinutesBefore,
-        isNull,
+        reminderMutedSentinel,
       );
 
       await tap(tester, find.text('Operating Systems'));
@@ -241,6 +252,64 @@ void main() {
 
       expect(schedules.records, isEmpty);
       expect(reminderScheduler.cancelledScheduleIds, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'ClassScheduleFormScreen 3-state reminder selector handles Manual only global default, custom non-preset backup offsets, and never renders -1m on cards',
+    (tester) async {
+      final mathId = await organization.create(
+        OrganizationKind.subject,
+        'Calculus',
+      );
+      await schedules.createSchedules([
+        ClassScheduleDraft(
+          subjectId: mathId,
+          day: Weekday.monday,
+          startMinutes: 9 * 60,
+          endMinutes: 10 * 60,
+          reminderMinutesBefore: 20, // Non-preset custom offset from backup
+        ),
+        ClassScheduleDraft(
+          subjectId: mathId,
+          day: Weekday.tuesday,
+          startMinutes: 10 * 60,
+          endMinutes: 11 * 60,
+          reminderMinutesBefore: reminderMutedSentinel,
+        ),
+      ]);
+      await preferences.save(
+        AppPreferences.defaults.copyWith(clearDefaultClassReminder: true),
+      );
+
+      await launchClasses(tester);
+      // Custom 20m pill renders, while muted (-1) never renders '-1m'.
+      expect(find.text('20m'), findsOneWidget);
+      expect(find.text('-1m'), findsNothing);
+
+      // Edit the custom 20m class -> shows 20m chip selected and 'Default (Manual only)'.
+      await tap(tester, find.text('20m'));
+      expect(find.text('Default (Manual only)'), findsOneWidget);
+      expect(find.text('20 minutes before'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('schedule-reminder-20')),
+        findsOneWidget,
+      );
+
+      // Switching to Default (Manual only) persists null and shows clear subtitle.
+      await tap(
+        tester,
+        find.byKey(const ValueKey('schedule-reminder-default')),
+      );
+      expect(find.text('Off (Manual only in Settings)'), findsOneWidget);
+      await tap(tester, find.text('Save'));
+      expect(
+        schedules.records.values
+            .singleWhere((e) => e.day == Weekday.monday)
+            .reminderMinutesBefore,
+        isNull,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }

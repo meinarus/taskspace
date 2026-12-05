@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../domain/models/app_preferences.dart';
 import '../../../../domain/models/planner_task.dart';
 import '../../../../domain/models/reminder.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/surface_widgets.dart';
 import '../../organization/views/task_organization_summary.dart';
+import '../../settings/view_models/settings_providers.dart';
 import '../view_models/task_providers.dart';
 import 'task_format.dart';
 
@@ -62,6 +64,35 @@ class TaskDetailScreen extends ConsumerWidget {
     }
   }
 
+  String _formatReminderDetail(PlannerTask task, AppPreferences prefs) {
+    if (!prefs.taskRemindersEnabled) {
+      return 'Off (reminders paused in Settings)';
+    }
+    if (task.reminderMinutesBefore == reminderMutedSentinel) {
+      return 'Off';
+    }
+    final isDefault = task.reminderMinutesBefore == null;
+    final effectiveMinutes = resolveEffectiveTaskReminderMinutes(
+      task.reminderMinutesBefore,
+      prefs.defaultTaskReminderMinutes,
+    )!;
+    if (effectiveMinutes == 0) {
+      return isDefault ? 'At deadline (default)' : 'At deadline only';
+    }
+    final now = DateTime.now();
+    final dueAt = task.dueAt;
+    if (!task.isCompleted &&
+        dueAt != null &&
+        dueAt.isAfter(now) &&
+        !dueAt.subtract(Duration(minutes: effectiveMinutes)).isAfter(now)) {
+      return 'At deadline';
+    }
+    final earlyLabel = formatReminderOffset(effectiveMinutes);
+    return isDefault
+        ? '$earlyLabel (default) · At deadline'
+        : '$earlyLabel · At deadline';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -69,6 +100,7 @@ class TaskDetailScreen extends ConsumerWidget {
     final taskState = ref.watch(taskProvider(taskId));
     final currentTask = taskState.asData?.value;
     final busy = ref.watch(taskActionsProvider).isLoading;
+    final prefs = ref.watch(appPreferencesProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -194,14 +226,17 @@ class TaskDetailScreen extends ConsumerWidget {
                               value: repeat.label,
                             ),
                           ],
-                          if (task.reminderMinutesBefore != null) ...[
+                          if (task.dueAt != null) ...[
                             const SizedBox(height: 14),
                             _DetailRow(
-                              icon: Icons.notifications_none_outlined,
+                              icon:
+                                  !prefs.taskRemindersEnabled ||
+                                      task.reminderMinutesBefore ==
+                                          reminderMutedSentinel
+                                  ? Icons.notifications_off_outlined
+                                  : Icons.notifications_none_outlined,
                               label: 'Reminder',
-                              value: formatReminderOffset(
-                                task.reminderMinutesBefore,
-                              ),
+                              value: _formatReminderDetail(task, prefs),
                             ),
                           ],
                           const SizedBox(height: 14),

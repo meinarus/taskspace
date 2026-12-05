@@ -57,18 +57,26 @@ class InMemoryTaskspaceMutex implements TaskspaceMutex {
 class OsFileTaskspaceMutex implements TaskspaceMutex {
   OsFileTaskspaceMutex({
     Future<File> Function()? lockFileProvider,
+    this.lockFileName = 'brightspace_sync.lock',
     this.pollInterval = const Duration(milliseconds: 15),
   }) : _explicitLockFileProvider = lockFileProvider;
 
   final Future<File> Function()? _explicitLockFileProvider;
+  final String lockFileName;
   final Duration pollInterval;
   final Object _zoneKey = Object();
   final InMemoryTaskspaceMutex _fallback = InMemoryTaskspaceMutex();
 
-  static Future<File> defaultBrightspaceLockFile() async {
+  static Future<File> defaultLockFile(String fileName) async {
     final directory = await getApplicationSupportDirectory();
-    return File(p.join(directory.path, 'brightspace_sync.lock'));
+    return File(p.join(directory.path, fileName));
   }
+
+  static Future<File> defaultBrightspaceLockFile() =>
+      defaultLockFile('brightspace_sync.lock');
+
+  static Future<File> defaultRemindersLockFile() =>
+      defaultLockFile('reminders.lock');
 
   @override
   Future<T> synchronized<T>(Future<T> Function() action) async {
@@ -87,7 +95,7 @@ class OsFileTaskspaceMutex implements TaskspaceMutex {
       return _fallback.synchronized(action);
     } else {
       try {
-        lockFile = await defaultBrightspaceLockFile();
+        lockFile = await defaultLockFile(lockFileName);
       } on MissingPluginException {
         return _fallback.synchronized(action);
       } on PlatformException {
@@ -174,7 +182,13 @@ class OsFileTaskspaceMutex implements TaskspaceMutex {
   }
 }
 
-final TaskspaceMutex sharedBrightspaceMutex = OsFileTaskspaceMutex();
+final TaskspaceMutex sharedBrightspaceMutex = OsFileTaskspaceMutex(
+  lockFileName: 'brightspace_sync.lock',
+);
+
+final TaskspaceMutex sharedRemindersMutex = OsFileTaskspaceMutex(
+  lockFileName: 'reminders.lock',
+);
 
 typedef _CreateFileWNative = IntPtr Function(
   Pointer<Uint16> lpFileName,

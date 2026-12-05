@@ -2,8 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../domain/models/app_preferences.dart';
-import '../../schedule/view_models/schedule_providers.dart';
-import '../../tasks/view_models/task_providers.dart';
 
 final appPreferencesStreamProvider = StreamProvider<AppPreferences>((ref) {
   return ref.watch(preferencesRepositoryProvider).watch();
@@ -26,59 +24,131 @@ class SettingsActions extends Notifier<AsyncValue<void>> {
   AsyncValue<void> build() => const AsyncData(null);
 
   Future<void> setThemePreference(AppThemePreference preference) async {
-    final current = ref.read(appPreferencesProvider);
+    final current = await ref.read(preferencesRepositoryProvider).load();
     if (current.themePreference == preference) return;
     await _save(current.copyWith(themePreference: preference));
   }
 
   Future<void> setTaskRemindersEnabled(bool enabled) async {
-    final current = ref.read(appPreferencesProvider);
-    if (current.taskRemindersEnabled == enabled) return;
-    await _save(current.copyWith(taskRemindersEnabled: enabled));
-
+    final mutex = ref.read(remindersMutexProvider);
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
     final scheduler = ref.read(reminderSchedulerProvider);
-    if (enabled) {
+    final taskRepo = ref.read(taskRepositoryProvider);
+
+    var changed = false;
+    await mutex.synchronized(() async {
+      final current = await prefsRepo.load(forceRefresh: true);
+      if (current.taskRemindersEnabled == enabled) return;
+      changed = true;
+      final next = current.copyWith(taskRemindersEnabled: enabled);
+      await _save(next);
+      final tasks = await taskRepo.listTasks();
+      await scheduler.resyncAll(
+        tasks: tasks,
+        schedules: const [],
+        taskRemindersEnabled: next.taskRemindersEnabled,
+        classRemindersEnabled: next.classRemindersEnabled,
+        defaultTaskMinutes: next.defaultTaskReminderMinutes,
+        defaultClassMinutes: next.defaultClassReminderMinutes,
+        cancelUnscheduled: true,
+      );
+    });
+
+    if (changed && enabled) {
       await scheduler.requestPermission();
       if (ref.mounted) {
         ref.invalidate(notificationsPermissionAllowedProvider);
       }
     }
-    final tasks = ref.read(tasksProvider).asData?.value;
-    if (tasks == null) return;
-    for (final task in tasks) {
-      if (enabled) {
-        await scheduler.syncTaskReminder(task);
-      } else {
-        await scheduler.cancelTaskReminder(task.id);
-      }
-    }
+  }
+
+  Future<void> setDefaultTaskReminderMinutes(int? minutes) async {
+    final mutex = ref.read(remindersMutexProvider);
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
+    final scheduler = ref.read(reminderSchedulerProvider);
+    final taskRepo = ref.read(taskRepositoryProvider);
+
+    await mutex.synchronized(() async {
+      final current = await prefsRepo.load(forceRefresh: true);
+      if (current.defaultTaskReminderMinutes == minutes) return;
+      final next = minutes == null
+          ? current.copyWith(clearDefaultTaskReminder: true)
+          : current.copyWith(defaultTaskReminderMinutes: minutes);
+      await _save(next);
+      final tasks = await taskRepo.listTasks();
+      await scheduler.resyncAll(
+        tasks: tasks,
+        schedules: const [],
+        taskRemindersEnabled: next.taskRemindersEnabled,
+        classRemindersEnabled: next.classRemindersEnabled,
+        defaultTaskMinutes: next.defaultTaskReminderMinutes,
+        defaultClassMinutes: next.defaultClassReminderMinutes,
+        cancelUnscheduled: true,
+      );
+    });
   }
 
   Future<void> setClassRemindersEnabled(bool enabled) async {
-    final current = ref.read(appPreferencesProvider);
-    if (current.classRemindersEnabled == enabled) return;
-    await _save(current.copyWith(classRemindersEnabled: enabled));
-
+    final mutex = ref.read(remindersMutexProvider);
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
     final scheduler = ref.read(reminderSchedulerProvider);
-    if (enabled) {
+    final scheduleRepo = ref.read(scheduleRepositoryProvider);
+
+    var changed = false;
+    await mutex.synchronized(() async {
+      final current = await prefsRepo.load(forceRefresh: true);
+      if (current.classRemindersEnabled == enabled) return;
+      changed = true;
+      final next = current.copyWith(classRemindersEnabled: enabled);
+      await _save(next);
+      final schedules = await scheduleRepo.listSchedules();
+      await scheduler.resyncAll(
+        tasks: const [],
+        schedules: schedules,
+        taskRemindersEnabled: next.taskRemindersEnabled,
+        classRemindersEnabled: next.classRemindersEnabled,
+        defaultTaskMinutes: next.defaultTaskReminderMinutes,
+        defaultClassMinutes: next.defaultClassReminderMinutes,
+        cancelUnscheduled: true,
+      );
+    });
+
+    if (changed && enabled) {
       await scheduler.requestPermission();
       if (ref.mounted) {
         ref.invalidate(notificationsPermissionAllowedProvider);
       }
     }
-    final schedules = ref.read(schedulesProvider).asData?.value;
-    if (schedules == null) return;
-    for (final entry in schedules) {
-      if (enabled) {
-        await scheduler.syncScheduleReminder(entry);
-      } else {
-        await scheduler.cancelScheduleReminder(entry.id);
-      }
-    }
+  }
+
+  Future<void> setDefaultClassReminderMinutes(int? minutes) async {
+    final mutex = ref.read(remindersMutexProvider);
+    final prefsRepo = ref.read(preferencesRepositoryProvider);
+    final scheduler = ref.read(reminderSchedulerProvider);
+    final scheduleRepo = ref.read(scheduleRepositoryProvider);
+
+    await mutex.synchronized(() async {
+      final current = await prefsRepo.load(forceRefresh: true);
+      if (current.defaultClassReminderMinutes == minutes) return;
+      final next = minutes == null
+          ? current.copyWith(clearDefaultClassReminder: true)
+          : current.copyWith(defaultClassReminderMinutes: minutes);
+      await _save(next);
+      final schedules = await scheduleRepo.listSchedules();
+      await scheduler.resyncAll(
+        tasks: const [],
+        schedules: schedules,
+        taskRemindersEnabled: next.taskRemindersEnabled,
+        classRemindersEnabled: next.classRemindersEnabled,
+        defaultTaskMinutes: next.defaultTaskReminderMinutes,
+        defaultClassMinutes: next.defaultClassReminderMinutes,
+        cancelUnscheduled: true,
+      );
+    });
   }
 
   Future<void> setReconnectNotificationsEnabled(bool enabled) async {
-    final current = ref.read(appPreferencesProvider);
+    final current = await ref.read(preferencesRepositoryProvider).load();
     if (current.reconnectNotificationsEnabled == enabled) return;
     await _save(current.copyWith(reconnectNotificationsEnabled: enabled));
     if (enabled) {

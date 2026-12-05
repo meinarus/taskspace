@@ -239,7 +239,8 @@ class TaskListTile extends ConsumerWidget {
                           ],
                         ),
                       if (!task.isCompleted &&
-                          task.reminderMinutesBefore != null)
+                          task.reminderMinutesBefore != null &&
+                          task.reminderMinutesBefore! >= 0)
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [

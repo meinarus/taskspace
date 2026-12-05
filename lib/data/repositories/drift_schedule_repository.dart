@@ -32,6 +32,19 @@ class DriftScheduleRepository implements ScheduleRepository {
   }
 
   @override
+  Future<List<ClassScheduleEntry>> listSchedules() async {
+    final query = _scheduleQuery()
+      ..orderBy([
+        OrderingTerm.asc(_database.classSchedules.dayOfWeek),
+        OrderingTerm.asc(_database.classSchedules.startMinutes),
+        OrderingTerm.asc(_database.classSchedules.endMinutes),
+        OrderingTerm.asc(_database.subjects.name),
+        OrderingTerm.asc(_database.classSchedules.id),
+      ]);
+    return (await query.get()).map(_toEntry).toList();
+  }
+
+  @override
   Future<ClassScheduleEntry?> getSchedule(int id) async {
     final rows =
         await (_scheduleQuery()..where(_database.classSchedules.id.equals(id)))

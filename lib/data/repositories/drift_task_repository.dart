@@ -33,6 +33,18 @@ class DriftTaskRepository implements TaskRepository {
   }
 
   @override
+  Future<List<PlannerTask>> listTasks() async {
+    final query = _taskQuery()
+      ..orderBy([
+        OrderingTerm.asc(_database.tasks.isCompleted),
+        OrderingTerm.desc(_database.tasks.createdAt),
+        OrderingTerm.desc(_database.tasks.id),
+        OrderingTerm.asc(_database.taskLabels.labelId),
+      ]);
+    return _toTasks(await query.get());
+  }
+
+  @override
   Future<PlannerTask?> getTask(int id) async {
     final rows = await (_taskQuery()..where(_database.tasks.id.equals(id)))
         .get();
@@ -49,9 +61,10 @@ class DriftTaskRepository implements TaskRepository {
     if (draft.repeat != null && draft.dueAt == null) {
       throw ArgumentError('A repeating task needs a deadline.');
     }
-    final reminderMinutes = draft.dueAt == null
-        ? null
-        : draft.reminderMinutesBefore;
+    final reminderMinutes = normalizeTaskReminderForDeadline(
+      draft.dueAt,
+      draft.reminderMinutesBefore,
+    );
     final now = DateTime.now();
     return _database.transaction(() async {
       final id = await _database
@@ -83,9 +96,10 @@ class DriftTaskRepository implements TaskRepository {
     if (error != null) throw ArgumentError(error);
     final reminderError = validateReminderMinutes(draft.reminderMinutesBefore);
     if (reminderError != null) throw ArgumentError(reminderError);
-    final reminderMinutes = draft.dueAt == null
-        ? null
-        : draft.reminderMinutesBefore;
+    final reminderMinutes = normalizeTaskReminderForDeadline(
+      draft.dueAt,
+      draft.reminderMinutesBefore,
+    );
     await _database.transaction(() async {
       final previous = await getTask(id);
       if (previous == null) throw StateError('Task no longer exists.');
@@ -232,6 +246,8 @@ class DriftTaskRepository implements TaskRepository {
 
       final seenKeys = <(String, BrightspaceItemKind, String)>{};
       final completedTaskIds = <int>[];
+      final activeSyncedTaskIds = <int>[];
+      final cancelledReminderTaskIds = <int>[];
       var imported = 0;
       var updated = 0;
       var unchanged = 0;
@@ -317,7 +333,7 @@ class DriftTaskRepository implements TaskRepository {
         final existing = existingByKey[key];
         if (existing == null) {
           final targetFolderId = await resolveNewItemFolderId(item.kind);
-          await _database
+          final insertedId = await _database
               .into(_database.tasks)
               .insert(
                 TasksCompanion.insert(
@@ -331,6 +347,7 @@ class DriftTaskRepository implements TaskRepository {
                   completedAt: Value(completedAt),
                   subjectId: Value(courseSubjectId),
                   folderId: Value(targetFolderId),
+                  reminderMinutesBefore: const Value(null),
                   brightspaceOrigin: Value(origin),
                   brightspaceCourseId: Value(item.courseId),
                   brightspaceItemKind: Value(item.kind),
@@ -339,6 +356,9 @@ class DriftTaskRepository implements TaskRepository {
                   brightspaceSourceNotes: Value(notes),
                 ),
               );
+          if (completedAt == null && dueAt != null) {
+            activeSyncedTaskIds.add(insertedId);
+          }
           imported++;
         } else {
           final nextSubjectId = existing.subjectId ?? courseSubjectId;
@@ -346,6 +366,7 @@ class DriftTaskRepository implements TaskRepository {
               ? notes
               : existing.notes;
           final newlyCompleted = !existing.isCompleted && completedAt != null;
+          final deadlineRemoved = existing.dueAt != null && dueAt == null;
           final changed =
               existing.title != title ||
               existing.notes != nextNotes ||
@@ -371,7 +392,17 @@ class DriftTaskRepository implements TaskRepository {
               brightspaceSourceNotes: Value(notes),
             ),
           );
-          if (newlyCompleted) completedTaskIds.add(existing.id);
+          if (newlyCompleted) {
+            completedTaskIds.add(existing.id);
+          }
+          if (newlyCompleted || deadlineRemoved) {
+            cancelledReminderTaskIds.add(existing.id);
+          } else if (!existing.isCompleted &&
+              completedAt == null &&
+              dueAt != null &&
+              changed) {
+            activeSyncedTaskIds.add(existing.id);
+          }
           if (changed) {
             updated++;
           } else {
@@ -385,6 +416,10 @@ class DriftTaskRepository implements TaskRepository {
         updated: updated,
         unchanged: unchanged,
         completedTaskIds: List<int>.unmodifiable(completedTaskIds),
+        activeSyncedTaskIds: List<int>.unmodifiable(activeSyncedTaskIds),
+        cancelledReminderTaskIds: List<int>.unmodifiable(
+          cancelledReminderTaskIds,
+        ),
         resolvedImportFolders: importFoldersChanged
             ? workingImportFolders
             : null,

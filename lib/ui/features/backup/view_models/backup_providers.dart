@@ -4,7 +4,6 @@ import '../../../../app/providers.dart';
 import '../../../../domain/models/planner_backup.dart';
 import '../../brightspace/view_models/brightspace_providers.dart';
 import '../../schedule/view_models/schedule_providers.dart';
-import '../../settings/view_models/settings_providers.dart';
 import '../../tasks/view_models/task_providers.dart';
 
 enum BackupFeedbackKind { success, info, error }
@@ -130,76 +129,82 @@ class BackupActions extends Notifier<AsyncValue<void>> {
     }
     state = const AsyncLoading();
     try {
-      final existingTasks =
-          ref.read(tasksProvider).asData?.value ??
-          await ref.read(taskRepositoryProvider).watchTasks().first;
-      final existingSchedules =
-          ref.read(schedulesProvider).asData?.value ??
-          await ref.read(scheduleRepositoryProvider).watchSchedules().first;
-
       final brightspace = ref.read(brightspaceRepositoryProvider);
-      Future<BackupRestoreResult> runRestore() async {
-        final restoreResult = await ref
-            .read(backupRepositoryProvider)
-            .restoreBackup(backup, mode: mode);
-        if (mode == BackupRestoreMode.replace &&
-            restoreResult.preRestoreEpoch != null &&
-            restoreResult.newReplaceEpoch != null) {
-          try {
-            await brightspace.resetBoundImportFolderIdsForReplace(
-              preRestoreEpoch: restoreResult.preRestoreEpoch!,
-              liveFolderNames: restoreResult.liveFolderNames,
-              newReplaceEpoch: restoreResult.newReplaceEpoch!,
-            );
-          } catch (_) {
-            // A secure-storage failure must not mask a committed SQLite
-            // restore; reconcileWithEpoch still guards every read/save/sync.
-          }
-        }
-        return restoreResult;
-      }
-
-      final result = mode == BackupRestoreMode.replace
-          ? await brightspace.mutex.synchronized(runRestore)
-          : await runRestore();
-
+      final remindersMutex = ref.read(remindersMutexProvider);
+      final taskRepo = ref.read(taskRepositoryProvider);
+      final scheduleRepo = ref.read(scheduleRepositoryProvider);
+      final orgRepo = ref.read(organizationRepositoryProvider);
+      final prefsRepo = ref.read(preferencesRepositoryProvider);
       final scheduler = ref.read(reminderSchedulerProvider);
-      if (mode == BackupRestoreMode.replace) {
-        for (final task in existingTasks) {
-          await scheduler.cancelTaskReminder(task.id);
-        }
-        for (final schedule in existingSchedules) {
-          await scheduler.cancelScheduleReminder(schedule.id);
-        }
-      }
+      final widgetUpdater = ref.read(homeWidgetUpdaterProvider);
 
-      final prefs = ref.read(appPreferencesProvider);
-      final currentTasks = mode == BackupRestoreMode.replace
-          ? backup.toPlannerTasks()
-          : (ref.read(tasksProvider).asData?.value ??
-                await ref.read(taskRepositoryProvider).watchTasks().first);
-      final currentSchedules = mode == BackupRestoreMode.replace
-          ? backup.toClassScheduleEntries()
-          : (ref.read(schedulesProvider).asData?.value ??
-                await ref
-                    .read(scheduleRepositoryProvider)
-                    .watchSchedules()
-                    .first);
-      final currentCatalog = mode == BackupRestoreMode.replace
-          ? backup.toOrganizationCatalog()
-          : await ref.read(organizationRepositoryProvider).watchCatalog().first;
+      Future<BackupRestoreResult> runRestoreAndReconcile() {
+        return remindersMutex.synchronized(() async {
+          final existingTaskIds = mode == BackupRestoreMode.replace
+              ? [for (final task in await taskRepo.listTasks()) task.id]
+              : const <int>[];
+          final existingScheduleIds = mode == BackupRestoreMode.replace
+              ? [
+                  for (final schedule in await scheduleRepo.listSchedules())
+                    schedule.id,
+                ]
+              : const <int>[];
 
-      await scheduler.resyncAll(
-        tasks: prefs.taskRemindersEnabled ? currentTasks : const [],
-        schedules: prefs.classRemindersEnabled ? currentSchedules : const [],
-      );
-      await ref
-          .read(homeWidgetUpdaterProvider)
-          .updateWidgets(
+          final restoreResult = await ref
+              .read(backupRepositoryProvider)
+              .restoreBackup(backup, mode: mode);
+
+          if (mode == BackupRestoreMode.replace &&
+              restoreResult.preRestoreEpoch != null &&
+              restoreResult.newReplaceEpoch != null) {
+            try {
+              await brightspace.resetBoundImportFolderIdsForReplace(
+                preRestoreEpoch: restoreResult.preRestoreEpoch!,
+                liveFolderNames: restoreResult.liveFolderNames,
+                newReplaceEpoch: restoreResult.newReplaceEpoch!,
+              );
+            } catch (_) {
+              // A secure-storage failure must not mask a committed SQLite
+              // restore; reconcileWithEpoch still guards every read/save/sync.
+            }
+          }
+
+          if (mode == BackupRestoreMode.replace) {
+            for (final taskId in existingTaskIds) {
+              await scheduler.cancelTaskReminder(taskId);
+            }
+            for (final scheduleId in existingScheduleIds) {
+              await scheduler.cancelScheduleReminder(scheduleId);
+            }
+          }
+
+          final prefs = await prefsRepo.load(forceRefresh: true);
+          final currentTasks = await taskRepo.listTasks();
+          final currentSchedules = await scheduleRepo.listSchedules();
+          final currentCatalog = await orgRepo.getCatalog();
+
+          await scheduler.resyncAll(
+            tasks: currentTasks,
+            schedules: currentSchedules,
+            taskRemindersEnabled: prefs.taskRemindersEnabled,
+            classRemindersEnabled: prefs.classRemindersEnabled,
+            defaultTaskMinutes: prefs.defaultTaskReminderMinutes,
+            defaultClassMinutes: prefs.defaultClassReminderMinutes,
+            cancelUnscheduled: true,
+          );
+          await widgetUpdater.updateWidgets(
             tasks: currentTasks,
             schedules: currentSchedules,
             catalog: currentCatalog,
           );
+          return restoreResult;
+        });
+      }
+
+      // Maintain strict lock order (brightspaceMutex -> remindersMutex).
+      final result = mode == BackupRestoreMode.replace
+          ? await brightspace.mutex.synchronized(runRestoreAndReconcile)
+          : await runRestoreAndReconcile();
 
       if (ref.mounted) {
         ref.invalidate(taskProvider);

@@ -15,6 +15,7 @@ import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/class_schedule.dart';
 import 'package:taskspace/domain/models/planner_backup.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
+import 'package:taskspace/domain/models/reminder.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/backup/view_models/backup_providers.dart';
 
@@ -56,7 +57,7 @@ void main() {
         },
       ],
       'schedules': [
-        {
+        <String, dynamic>{
           'id': 5,
           'subjectId': 1,
           'dayOfWeek': 1,
@@ -75,6 +76,90 @@ void main() {
       expect(
         PlannerBackup.parseJson(jsonEncode(oldBackup)).tasks.single.repeat,
         isNull,
+      );
+    });
+
+    test('maps legacy v1/v2 null reminders on dated tasks and classes to muted sentinel while preserving v2 recurrence and v3 tri-state values', () {
+      final v1Payload = validJson()..['version'] = 1;
+      ((v1Payload['tasks'] as List).single as Map)['reminderMinutesBefore'] =
+          null;
+      ((v1Payload['schedules'] as List).single
+              as Map)['reminderMinutesBefore'] =
+          null;
+      final parsedV1 = PlannerBackup.parseJson(jsonEncode(v1Payload));
+      expect(
+        parsedV1.tasks.single.reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
+      expect(
+        parsedV1.schedules.single.reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
+
+      final v2Payload = validJson()..['version'] = 2;
+      ((v2Payload['tasks'] as List).single as Map)
+        ..['reminderMinutesBefore'] = null
+        ..['repeat'] = 'monthly'
+        ..['repeatDay'] = 25;
+      ((v2Payload['schedules'] as List).single
+              as Map)['reminderMinutesBefore'] =
+          null;
+      final parsedV2 = PlannerBackup.parseJson(jsonEncode(v2Payload));
+      expect(
+        parsedV2.tasks.single.reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
+      expect(parsedV2.tasks.single.repeat, TaskRepeat.monthly);
+      expect(parsedV2.tasks.single.repeatDay, 25);
+      expect(
+        parsedV2.schedules.single.reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
+
+      // v3 preserves null (default), -1 (muted, including undated tasks), and >= 0 (custom).
+      final v3Payload = validJson()..['version'] = 3;
+      v3Payload['tasks'] = [
+        {
+          ...((v3Payload['tasks'] as List).single as Map<String, dynamic>),
+          'id': 10,
+          'reminderMinutesBefore': null,
+        },
+        {
+          ...((v3Payload['tasks'] as List).single as Map<String, dynamic>),
+          'id': 11,
+          'title': 'Undated Muted',
+          'dueAt': null,
+          'reminderMinutesBefore': reminderMutedSentinel,
+        },
+        {
+          ...((v3Payload['tasks'] as List).single as Map<String, dynamic>),
+          'id': 12,
+          'title': 'Custom 30m',
+          'reminderMinutesBefore': 30,
+        },
+      ];
+      v3Payload['schedules'] = [
+        {
+          ...((v3Payload['schedules'] as List).single as Map<String, dynamic>),
+          'id': 5,
+          'reminderMinutesBefore': null,
+        },
+        {
+          ...((v3Payload['schedules'] as List).single as Map<String, dynamic>),
+          'id': 6,
+          'dayOfWeek': 2,
+          'reminderMinutesBefore': reminderMutedSentinel,
+        },
+      ];
+      final parsedV3 = PlannerBackup.parseJson(jsonEncode(v3Payload));
+      expect(parsedV3.tasks[0].reminderMinutesBefore, isNull);
+      expect(parsedV3.tasks[1].reminderMinutesBefore, reminderMutedSentinel);
+      expect(parsedV3.tasks[1].dueAt, isNull);
+      expect(parsedV3.tasks[2].reminderMinutesBefore, 30);
+      expect(parsedV3.schedules[0].reminderMinutesBefore, isNull);
+      expect(
+        parsedV3.schedules[1].reminderMinutesBefore,
+        reminderMutedSentinel,
       );
     });
 
@@ -538,6 +623,162 @@ void main() {
         const BrightspaceFolderDestination.inbox(),
       );
       expect(afterThird.importFolders.replaceEpoch, 3);
+    });
+
+    test('v3 backup round-trips tri-state reminders and BackupActions Replace/Merge reconcile via direct listTasks/listSchedules', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final organization = DriftOrganizationRepository(db);
+      final tasks = DriftTaskRepository(db);
+      final schedules = DriftScheduleRepository(db);
+      final backupRepo = DriftBackupRepository(db);
+      final storage = MemoryBrightspaceStorage();
+      final api = FakeBrightspaceApi();
+      final brightspace = BrightspaceRepository(api: api, storage: storage);
+      final reminders = FakeReminderScheduler();
+      final widgets = FakeHomeWidgetUpdater();
+      final prefs = MemoryPreferencesRepository();
+      addTearDown(api.close);
+      addTearDown(widgets.close);
+      addTearDown(prefs.close);
+
+      final mathId = await organization.create(
+        OrganizationKind.subject,
+        'Math',
+      );
+      final futureDue = DateTime.now().add(const Duration(days: 6));
+
+      final defaultTaskId = await tasks.createTask(
+        TaskDraft(title: 'Default Task', dueAt: futureDue),
+      );
+      final mutedUndatedId = await tasks.createTask(
+        const TaskDraft(
+          title: 'Muted Undated Task',
+          reminderMinutesBefore: reminderMutedSentinel,
+        ),
+      );
+      final customTaskId = await tasks.createTask(
+        TaskDraft(
+          title: 'Custom Task',
+          dueAt: futureDue,
+          reminderMinutesBefore: 45,
+        ),
+      );
+      await schedules.createSchedules([
+        ClassScheduleDraft(
+          subjectId: mathId,
+          day: Weekday.monday,
+          startMinutes: 9 * 60,
+          endMinutes: 10 * 60,
+          reminderMinutesBefore: null,
+        ),
+        ClassScheduleDraft(
+          subjectId: mathId,
+          day: Weekday.tuesday,
+          startMinutes: 10 * 60,
+          endMinutes: 11 * 60,
+          reminderMinutesBefore: reminderMutedSentinel,
+        ),
+      ]);
+
+      // Export v3 backup and verify round-trip of null, -1 (even undated), and custom.
+      final exported = await backupRepo.exportBackup();
+      final parsed = PlannerBackup.parseJson(exported.toJsonString());
+      expect(
+        parsed.tasks
+            .singleWhere((t) => t.id == defaultTaskId)
+            .reminderMinutesBefore,
+        isNull,
+      );
+      expect(
+        parsed.tasks
+            .singleWhere((t) => t.id == mutedUndatedId)
+            .reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
+      expect(
+        parsed.tasks
+            .singleWhere((t) => t.id == customTaskId)
+            .reminderMinutesBefore,
+        45,
+      );
+
+      // Simulate a background-inserted row directly in SQLite before Replace restore.
+      final bgTaskId = await DriftTaskRepository(db).createTask(
+        TaskDraft(title: 'Background WorkManager Task', dueAt: futureDue),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          taskRepositoryProvider.overrideWithValue(tasks),
+          organizationRepositoryProvider.overrideWithValue(organization),
+          scheduleRepositoryProvider.overrideWithValue(schedules),
+          backupRepositoryProvider.overrideWithValue(backupRepo),
+          brightspaceRepositoryProvider.overrideWithValue(brightspace),
+          reminderSchedulerProvider.overrideWithValue(reminders),
+          homeWidgetUpdaterProvider.overrideWithValue(widgets),
+          preferencesRepositoryProvider.overrideWithValue(prefs),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Replace restore captures pre-Replace IDs via direct listTasks() (seeing bgTaskId)
+      // and schedules restored tasks with defaultTaskReminderMinutes.
+      final replaceFeedback = await container
+          .read(backupActionsProvider.notifier)
+          .restoreBackup(parsed, mode: BackupRestoreMode.replace);
+      expect(replaceFeedback.kind, BackupFeedbackKind.success);
+      expect(reminders.cancelledTaskIds, contains(bgTaskId));
+      expect(reminders.activeTaskOffsets, {
+        defaultTaskId: defaultTaskReminderMinutes,
+        customTaskId: 45,
+      });
+
+      final restoredTasks = await tasks.listTasks();
+      expect(
+        restoredTasks
+            .singleWhere((t) => t.title == 'Muted Undated Task')
+            .reminderMinutesBefore,
+        reminderMutedSentinel,
+      );
+
+      // Merge restore adds a new task and schedules it using defaultTaskReminderMinutes.
+      final mergeBackup = PlannerBackup(
+        exportedAt: DateTime.now(),
+        subjects: const [],
+        folders: const [],
+        labels: const [],
+        tasks: [
+          BackupTaskRecord(
+            id: 99,
+            title: 'Merged Default Task',
+            notes: '',
+            dueAt: futureDue,
+            priority: TaskPriority.medium,
+            isCompleted: false,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+            completedAt: null,
+            subjectId: null,
+            folderId: null,
+            labelIds: const [],
+            reminderMinutesBefore: null,
+          ),
+        ],
+        schedules: const [],
+      );
+      final mergeFeedback = await container
+          .read(backupActionsProvider.notifier)
+          .restoreBackup(mergeBackup, mode: BackupRestoreMode.merge);
+      expect(mergeFeedback.kind, BackupFeedbackKind.success);
+      final mergedTask = (await tasks.listTasks()).singleWhere(
+        (t) => t.title == 'Merged Default Task',
+      );
+      expect(
+        reminders.activeTaskOffsets[mergedTask.id],
+        defaultTaskReminderMinutes,
+      );
     });
   });
 }

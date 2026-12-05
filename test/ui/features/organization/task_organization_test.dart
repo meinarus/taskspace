@@ -10,6 +10,7 @@ import 'package:taskspace/ui/features/organization/view_models/organization_prov
 import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 
 import '../../../support/memory_organization_repository.dart';
+import '../../../support/memory_schedule_repository.dart';
 import '../../../support/memory_task_repository.dart';
 
 Future<void> showTarget(WidgetTester tester, Finder finder) async {
@@ -57,11 +58,14 @@ Future<void> openNewTaskForm(WidgetTester tester) async {
 void main() {
   late MemoryOrganizationRepository organization;
   late MemoryTaskRepository tasks;
+  late MemoryScheduleRepository schedules;
   setUp(() {
     organization = MemoryOrganizationRepository();
     tasks = MemoryTaskRepository();
+    schedules = MemoryScheduleRepository(organization);
   });
   tearDown(() async {
+    await schedules.close();
     await organization.close();
     await tasks.close();
   });
@@ -72,6 +76,7 @@ void main() {
         overrides: [
           taskRepositoryProvider.overrideWithValue(tasks),
           organizationRepositoryProvider.overrideWithValue(organization),
+          scheduleRepositoryProvider.overrideWithValue(schedules),
           schedulesProvider.overrideWith((ref) => Stream.value(const [])),
         ],
         child: const TaskspaceApp(),
@@ -260,6 +265,7 @@ void main() {
         ProviderScope(
           overrides: [
             taskRepositoryProvider.overrideWithValue(tasks),
+            scheduleRepositoryProvider.overrideWithValue(schedules),
             schedulesProvider.overrideWith((ref) => Stream.value(const [])),
             organizationCatalogProvider.overrideWith((ref) {
               attempts++;

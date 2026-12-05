@@ -173,7 +173,7 @@ void main() {
         find.text('Restored 1 tasks, 1 classes, and 1 groups.'),
         findsOneWidget,
       );
-      expect(reminderScheduler.cancelledTaskIds, hasLength(2));
+      expect(reminderScheduler.cancelledTaskIds.toSet(), {1, 2});
       expect(reminderScheduler.resyncCount, greaterThan(resyncsBefore));
       expect(widgetUpdater.updates, isNotEmpty);
       expect(tasks.records.values.map((t) => t.title), ['Original Task']);

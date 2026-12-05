@@ -10,15 +10,26 @@ import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
 import 'support/fake_home_widget_updater.dart';
 import 'support/fake_reminder_scheduler.dart';
+import 'support/memory_organization_repository.dart';
+import 'support/memory_schedule_repository.dart';
+import 'support/memory_task_repository.dart';
 
 void main() {
   testWidgets('App starts on Home overview with 4 bottom navigation tabs', (
     tester,
   ) async {
     final scheduler = FakeReminderScheduler();
+    final organization = MemoryOrganizationRepository();
+    final tasks = MemoryTaskRepository();
+    final schedules = MemoryScheduleRepository(organization);
+    addTearDown(organization.close);
+    addTearDown(tasks.close);
+    addTearDown(schedules.close);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          taskRepositoryProvider.overrideWithValue(tasks),
+          scheduleRepositoryProvider.overrideWithValue(schedules),
           tasksProvider.overrideWith((ref) => Stream.value(const [])),
           schedulesProvider.overrideWith((ref) => Stream.value(const [])),
           organizationCatalogProvider.overrideWith(
@@ -80,11 +91,19 @@ void main() {
       final updater = FakeHomeWidgetUpdater(
         initialUri: Uri.parse('taskspace://widget/tasks'),
       );
+      final organization = MemoryOrganizationRepository();
+      final tasks = MemoryTaskRepository();
+      final schedules = MemoryScheduleRepository(organization);
       addTearDown(updater.close);
+      addTearDown(organization.close);
+      addTearDown(tasks.close);
+      addTearDown(schedules.close);
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            taskRepositoryProvider.overrideWithValue(tasks),
+            scheduleRepositoryProvider.overrideWithValue(schedules),
             tasksProvider.overrideWith((ref) => Stream.value(const [])),
             schedulesProvider.overrideWith((ref) => Stream.value(const [])),
             organizationCatalogProvider.overrideWith(

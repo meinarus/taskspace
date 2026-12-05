@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../../domain/models/app_preferences.dart';
 import '../../domain/models/brightspace_account.dart';
 import '../../domain/models/brightspace_coursework.dart';
 import '../../domain/models/task_organization.dart';
@@ -33,6 +34,8 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
   required ReminderScheduler reminders,
   OrganizationRepository? organization,
   BrightspaceSyncScheduler? syncScheduler,
+  PreferencesRepository? preferencesRepository,
+  TaskspaceMutex? remindersMutex,
   Future<bool> Function()? shouldNotifyReconnect,
   DateTime Function()? clock,
   bool requireAutoSyncEnabled = false,
@@ -143,8 +146,39 @@ Future<BrightspaceSyncOutcome> runBrightspaceCourseworkSync({
       now,
       importFolders: reconciledFolders,
     );
-    for (final taskId in counts.completedTaskIds) {
-      await reminders.cancelTaskReminder(taskId);
+
+    // Reconcile alarms under the shared reminders mutex (strictly after
+    // brightspaceMutex to prevent lock inversion) and isolate failures so
+    // alarm errors never roll back a committed coursework sync.
+    try {
+      final alarmLock = remindersMutex ?? sharedRemindersMutex;
+      await alarmLock.synchronized(() async {
+        final freshPrefs = preferencesRepository == null
+            ? AppPreferences.defaults
+            : await preferencesRepository.load(forceRefresh: true);
+        final affectedIds = <int>{
+          ...counts.completedTaskIds,
+          ...counts.cancelledReminderTaskIds,
+          ...counts.activeSyncedTaskIds,
+        };
+        for (final taskId in affectedIds) {
+          final freshTask = await tasks.getTask(taskId);
+          if (freshTask == null ||
+              !freshPrefs.taskRemindersEnabled ||
+              freshTask.isCompleted ||
+              freshTask.dueAt == null) {
+            await reminders.cancelTaskReminder(taskId);
+          } else {
+            await reminders.syncTaskReminder(
+              freshTask,
+              defaultMinutesBefore: freshPrefs.defaultTaskReminderMinutes,
+            );
+          }
+        }
+      });
+    } catch (_) {
+      // Reminder scheduling failures must not fail a committed coursework sync;
+      // foreground startup resyncAll will reconcile pending alarms.
     }
 
     final nextFolders =
@@ -191,6 +225,7 @@ void brightspaceWorkmanagerDispatcher() {
     final api = BrightspaceApi();
     final database = AppDatabase(openDatabase());
     final reminders = LocalReminderScheduler();
+    final prefsRepo = FilePreferencesRepository();
     try {
       final brightspace = BrightspaceRepository(
         api: api,
@@ -206,22 +241,19 @@ void brightspaceWorkmanagerDispatcher() {
         reminders: reminders,
         organization: organization,
         syncScheduler: WorkmanagerBrightspaceSyncScheduler(),
+        preferencesRepository: prefsRepo,
+        remindersMutex: sharedRemindersMutex,
         shouldNotifyReconnect: () async {
-          final prefsRepo = FilePreferencesRepository();
-          try {
-            final prefs = await prefsRepo.load();
-            return prefs.reconnectNotificationsEnabled;
-          } finally {
-            await prefsRepo.close();
-          }
+          final prefs = await prefsRepo.load(forceRefresh: true);
+          return prefs.reconnectNotificationsEnabled;
         },
         requireAutoSyncEnabled: true,
       );
       try {
         await LocalHomeWidgetUpdater().updateWidgets(
-          tasks: await tasks.watchTasks().first,
-          schedules: await schedules.watchSchedules().first,
-          catalog: await organization.watchCatalog().first,
+          tasks: await tasks.listTasks(),
+          schedules: await schedules.listSchedules(),
+          catalog: await organization.getCatalog(),
         );
       } catch (_) {
         // Widget refresh failures should not retry a completed coursework sync.
@@ -235,6 +267,7 @@ void brightspaceWorkmanagerDispatcher() {
     } catch (_) {
       return false;
     } finally {
+      await prefsRepo.close();
       api.close();
       await database.close();
     }

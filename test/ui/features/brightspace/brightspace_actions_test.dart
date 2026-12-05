@@ -13,6 +13,7 @@ import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/data/repositories/drift_organization_repository.dart';
 import 'package:taskspace/data/repositories/drift_schedule_repository.dart';
 import 'package:taskspace/data/repositories/drift_task_repository.dart';
+import 'package:taskspace/data/repositories/preferences_repository.dart';
 import 'package:taskspace/data/services/brightspace_api.dart';
 import 'package:taskspace/data/services/brightspace_background_sync.dart';
 import 'package:taskspace/data/services/brightspace_sync_scheduler.dart';
@@ -21,9 +22,16 @@ import 'package:taskspace/domain/models/app_preferences.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_backup.dart';
+import 'package:taskspace/domain/models/planner_task.dart';
+import 'package:taskspace/domain/models/reminder.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/ui/features/backup/view_models/backup_providers.dart';
 import 'package:taskspace/ui/features/brightspace/view_models/brightspace_providers.dart';
+import 'package:taskspace/ui/features/home/view_models/home_overview_providers.dart';
+import 'package:taskspace/ui/features/planner/view_models/planner_providers.dart';
+import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
+import 'package:taskspace/ui/features/settings/view_models/settings_providers.dart';
+import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
 
 import '../../../support/brightspace_fakes.dart';
 import '../../../support/fake_home_widget_updater.dart';
@@ -755,5 +763,415 @@ void main() {
       (t) => t.title == 'After Replace Restore',
     );
     expect(afterReplaceTask.folderId, isNull);
+  });
+
+  test('Serialized OS reminders mutex prevents paused background sync from arming stale alarms after Settings disable, foreground mute, or deletion', () async {
+    final tempDir = await Directory.systemTemp.createTemp('rem_sync_mutex_');
+    addTearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+    final bsMutex = OsFileTaskspaceMutex(
+      lockFileProvider: () async =>
+          File(p.join(tempDir.path, 'brightspace_sync.lock')),
+      pollInterval: const Duration(milliseconds: 10),
+    );
+    final remindersMutex = OsFileTaskspaceMutex(
+      lockFileProvider: () async =>
+          File(p.join(tempDir.path, 'reminders.lock')),
+      pollInterval: const Duration(milliseconds: 10),
+    );
+    final prefsRepo = FilePreferencesRepository(
+      directoryProvider: () async => tempDir,
+    );
+    addTearDown(prefsRepo.close);
+
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final organization = DriftOrganizationRepository(db);
+    final tasks = DriftTaskRepository(db);
+    final schedules = DriftScheduleRepository(db);
+    final storage = MemoryBrightspaceStorage();
+    final api = _PausableBrightspaceApi();
+    final repository = BrightspaceRepository(
+      api: api,
+      storage: storage,
+      mutex: bsMutex,
+    );
+    final reminders = FakeReminderScheduler();
+    final scheduler = FakeBrightspaceSyncScheduler();
+    addTearDown(api.close);
+
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        taskRepositoryProvider.overrideWithValue(tasks),
+        organizationRepositoryProvider.overrideWithValue(organization),
+        scheduleRepositoryProvider.overrideWithValue(schedules),
+        brightspaceRepositoryProvider.overrideWithValue(repository),
+        brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
+        reminderSchedulerProvider.overrideWithValue(reminders),
+        preferencesRepositoryProvider.overrideWithValue(prefsRepo),
+        brightspaceMutexProvider.overrideWithValue(bsMutex),
+        remindersMutexProvider.overrideWithValue(remindersMutex),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await repository.connect('https://school.example', testCredentials);
+    await repository.saveSelection({'101'});
+    final futureDue = DateTime.now().add(const Duration(days: 4));
+
+    // (a) Pause background worker mid-fetch while Settings disables task reminders.
+    api.courseworkItems = [
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: 'rem-1',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Disabled Mid-Fetch Task',
+        dueAt: futureDue,
+      ),
+    ];
+    api.fetchStarted = Completer<void>();
+    api.allowFetchFinish = Completer<void>();
+    final worker1 = runBrightspaceCourseworkSync(
+      brightspace: repository,
+      tasks: tasks,
+      reminders: reminders,
+      organization: organization,
+      syncScheduler: scheduler,
+      preferencesRepository: prefsRepo,
+      remindersMutex: remindersMutex,
+    );
+    await api.fetchStarted!.future;
+    await container
+        .read(settingsActionsProvider.notifier)
+        .setTaskRemindersEnabled(false);
+    api.allowFetchFinish!.complete();
+    await worker1;
+    expect(reminders.activeTaskOffsets, isEmpty);
+
+    // Re-enable task reminders -> startup/Settings resync schedules rem-1.
+    await container
+        .read(settingsActionsProvider.notifier)
+        .setTaskRemindersEnabled(true);
+    final task1 = (await tasks.listTasks()).single;
+    expect(reminders.activeTaskOffsets[task1.id], defaultTaskReminderMinutes);
+
+    // (b) Hold remindersMutex past retry intervals while worker wants to
+    // schedule an updated deadline; inside the hold, foreground mutes task1
+    // and deletes task2. Worker must wait and see fresh SQLite state.
+    final task2Id = await tasks.createTask(
+      TaskDraft(title: 'Temporary Task', dueAt: futureDue),
+    );
+    api.courseworkItems = [
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: 'rem-1',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Disabled Mid-Fetch Task',
+        dueAt: futureDue.add(const Duration(days: 1)),
+      ),
+    ];
+    api.fetchStarted = Completer<void>();
+    api.allowFetchFinish = Completer<void>();
+    final worker2 = runBrightspaceCourseworkSync(
+      brightspace: repository,
+      tasks: tasks,
+      reminders: reminders,
+      organization: organization,
+      syncScheduler: scheduler,
+      preferencesRepository: prefsRepo,
+      remindersMutex: remindersMutex,
+    );
+    await api.fetchStarted!.future;
+
+    final holdAcquired = Completer<void>();
+    final releaseHold = Completer<void>();
+    final holder = remindersMutex.synchronized(() async {
+      holdAcquired.complete();
+      // Hold longer than multiple 10ms poll intervals to verify lifetime-bound exclusion.
+      await Future<void>.delayed(const Duration(milliseconds: 55));
+      await tasks.updateTask(
+        task1.id,
+        TaskDraft(
+          title: task1.title,
+          notes: task1.notes,
+          dueAt: task1.dueAt,
+          priority: task1.priority,
+          subjectId: task1.subjectId,
+          folderId: task1.folderId,
+          labelIds: task1.labelIds,
+          reminderMinutesBefore: reminderMutedSentinel,
+        ),
+      );
+      await tasks.deleteTask(task2Id);
+      await reminders.cancelTaskReminder(task1.id);
+      await reminders.cancelTaskReminder(task2Id);
+      await releaseHold.future;
+    });
+    await holdAcquired.future;
+    api.allowFetchFinish!.complete();
+    // Give worker time to finish SQLite commit and block on remindersMutex.
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    releaseHold.complete();
+    await Future.wait([holder, worker2]);
+
+    expect(reminders.activeTaskOffsets, isEmpty);
+    expect(await tasks.getTask(task2Id), isNull);
+    expect(
+      (await tasks.getTask(task1.id))!.reminderMinutesBefore,
+      reminderMutedSentinel,
+    );
+  });
+
+  test('Cross-plan acceptance: paused sync preserves Inbox move and mute, routes new imports to updated folder, keeps Home/Tasks/Calendar parity, and reconciles alarms with permission granted or denied', () async {
+    final tempDir = await Directory.systemTemp.createTemp('xplan_accept_');
+    addTearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+    final bsMutex = OsFileTaskspaceMutex(
+      lockFileProvider: () async =>
+          File(p.join(tempDir.path, 'brightspace_sync.lock')),
+      pollInterval: const Duration(milliseconds: 10),
+    );
+    final remindersMutex = OsFileTaskspaceMutex(
+      lockFileProvider: () async =>
+          File(p.join(tempDir.path, 'reminders.lock')),
+      pollInterval: const Duration(milliseconds: 10),
+    );
+    final prefsRepo = FilePreferencesRepository(
+      directoryProvider: () async => tempDir,
+    );
+    addTearDown(prefsRepo.close);
+
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final organization = DriftOrganizationRepository(db);
+    final tasks = DriftTaskRepository(db);
+    final schedules = DriftScheduleRepository(db);
+    final storage = MemoryBrightspaceStorage();
+    final api = _PausableBrightspaceApi();
+    final repository = BrightspaceRepository(
+      api: api,
+      storage: storage,
+      mutex: bsMutex,
+    );
+    final reminders = FakeReminderScheduler();
+    final widgets = FakeHomeWidgetUpdater();
+    final scheduler = FakeBrightspaceSyncScheduler();
+    addTearDown(api.close);
+    addTearDown(widgets.close);
+
+    final now = DateTime.now();
+    final todayAtNoon = DateTime(now.year, now.month, now.day, 12, 0);
+    final initialDue = todayAtNoon.add(const Duration(days: 3));
+    final shiftedDue = todayAtNoon.add(const Duration(days: 5));
+    final newItemDue = todayAtNoon.add(const Duration(days: 4));
+
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        taskRepositoryProvider.overrideWithValue(tasks),
+        organizationRepositoryProvider.overrideWithValue(organization),
+        scheduleRepositoryProvider.overrideWithValue(schedules),
+        brightspaceRepositoryProvider.overrideWithValue(repository),
+        brightspaceSyncSchedulerProvider.overrideWithValue(scheduler),
+        reminderSchedulerProvider.overrideWithValue(reminders),
+        homeWidgetUpdaterProvider.overrideWithValue(widgets),
+        preferencesRepositoryProvider.overrideWithValue(prefsRepo),
+        brightspaceMutexProvider.overrideWithValue(bsMutex),
+        remindersMutexProvider.overrideWithValue(remindersMutex),
+        homeClockProvider.overrideWithValue(() => todayAtNoon),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    // Keep streams subscribed so derived Home/Tasks/Calendar providers update live.
+    final tasksSub = container.listen(tasksProvider, (_, _) {});
+    final schedulesSub = container.listen(schedulesProvider, (_, _) {});
+    final homeSub = container.listen(homeOverviewProvider, (_, _) {});
+    final plannerSub = container.listen(plannerSnapshotProvider, (_, _) {});
+    addTearDown(tasksSub.close);
+    addTearDown(schedulesSub.close);
+    addTearDown(homeSub.close);
+    addTearDown(plannerSub.close);
+
+    // 1. Connect and import initial assignment (auto-creates Assignments folder, schedules default 1440m alarm).
+    await repository.connect('https://school.example', testCredentials);
+    await repository.saveSelection({'101'});
+    api.courseworkItems = [
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: 'hw-1',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Milestone 1',
+        dueAt: initialDue,
+      ),
+    ];
+    await runBrightspaceCourseworkSync(
+      brightspace: repository,
+      tasks: tasks,
+      reminders: reminders,
+      organization: organization,
+      syncScheduler: scheduler,
+      preferencesRepository: prefsRepo,
+      remindersMutex: remindersMutex,
+    );
+    final initialTask = (await tasks.listTasks()).single;
+    expect(initialTask.folderId, isNotNull);
+    expect(
+      reminders.activeTaskOffsets[initialTask.id],
+      defaultTaskReminderMinutes,
+    );
+
+    // 2. Start a background sync with a shifted deadline for hw-1 AND a brand-new hw-2,
+    // then pause the fetch mid-flight.
+    api.courseworkItems = [
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: 'hw-1',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Milestone 1 (Extended)',
+        dueAt: shiftedDue,
+      ),
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Software Engineering 2',
+        itemId: 'hw-2',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Milestone 2',
+        dueAt: newItemDue,
+      ),
+    ];
+    api.fetchStarted = Completer<void>();
+    api.allowFetchFinish = Completer<void>();
+    final pausedSync = runBrightspaceCourseworkSync(
+      brightspace: repository,
+      tasks: tasks,
+      reminders: reminders,
+      organization: organization,
+      syncScheduler: scheduler,
+      preferencesRepository: prefsRepo,
+      remindersMutex: remindersMutex,
+    );
+    await api.fetchStarted!.future;
+
+    // 3. While background fetch is paused:
+    // - Move hw-1 to Inbox (folderId: null) and mute its reminder (-1) via TaskActions.
+    await container
+        .read(taskActionsProvider.notifier)
+        .updateTask(
+          initialTask.id,
+          TaskDraft(
+            title: initialTask.title,
+            notes: initialTask.notes,
+            dueAt: initialTask.dueAt,
+            priority: initialTask.priority,
+            subjectId: initialTask.subjectId,
+            folderId: null,
+            labelIds: initialTask.labelIds,
+            reminderMinutesBefore: reminderMutedSentinel,
+          ),
+        );
+    // - Change Brightspace assignments destination to a new folder "Exam Prep".
+    final folderErr = await container
+        .read(brightspaceActionsProvider.notifier)
+        .createAndSelectImportFolder(
+          BrightspaceItemKind.assignment,
+          'Exam Prep',
+        );
+    expect(folderErr, isNull);
+
+    // 4. Resume background sync and wait for completion.
+    api.allowFetchFinish!.complete();
+    await pausedSync;
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    final allTasks = await tasks.listTasks();
+    expect(allTasks, hasLength(2));
+    final updatedHw1 = allTasks.singleWhere(
+      (t) => t.brightspaceItemId == 'hw-1',
+    );
+    final importedHw2 = allTasks.singleWhere(
+      (t) => t.brightspaceItemId == 'hw-2',
+    );
+    final examPrepFolder = (await organization.getCatalog())
+        .ofKind(OrganizationKind.folder)
+        .singleWhere((f) => f.name == 'Exam Prep');
+
+    // Verify preserved Inbox placement + preserved mute + shifted deadline on hw-1.
+    expect(updatedHw1.folderId, isNull);
+    expect(updatedHw1.reminderMinutesBefore, reminderMutedSentinel);
+    expect(updatedHw1.dueAt, shiftedDue);
+    expect(updatedHw1.title, 'Milestone 1 (Extended)');
+
+    // Verify updated destination + default alarm on hw-2; no alarm on muted hw-1.
+    expect(importedHw2.folderId, examPrepFolder.id);
+    expect(importedHw2.reminderMinutesBefore, isNull);
+    expect(reminders.activeTaskOffsets, {
+      importedHw2.id: defaultTaskReminderMinutes,
+    });
+
+    // Verify Home <-> Tasks count parity and Calendar markers on shiftedDue & newItemDue.
+    final home = container.read(homeOverviewProvider).requireValue;
+    final incompleteTasks = container
+        .read(tasksProvider)
+        .requireValue
+        .where((t) => !t.isCompleted)
+        .toList();
+    final totalHomeIncomplete =
+        home.overdueTasks.length + home.upcomingTasks.length;
+    expect(totalHomeIncomplete, 2);
+    expect(incompleteTasks.length, 2);
+    expect(
+      container
+          .read(
+            organizedTasksProvider((
+              OrganizationKind.folder,
+              examPrepFolder.id,
+            )),
+          )
+          .requireValue
+          .map((t) => t.id),
+      [importedHw2.id],
+    );
+
+    final snapshot = container.read(plannerSnapshotProvider).requireValue;
+    expect(snapshot.dayAgenda(shiftedDue).tasks.map((t) => t.id), [
+      updatedHw1.id,
+    ]);
+    expect(snapshot.markersFor(shiftedDue).hasUpcomingIncompleteTask, isTrue);
+    expect(snapshot.markersFor(newItemDue).hasUpcomingIncompleteTask, isTrue);
+    expect(snapshot.markersFor(initialDue).hasIncompleteTask, isFalse);
+
+    // Verify reconciliation with OS notification permission denied vs granted.
+    reminders.notificationsEnabled = false;
+    expect(await reminders.areNotificationsEnabled(), isFalse);
+    await container
+        .read(settingsActionsProvider.notifier)
+        .setDefaultTaskReminderMinutes(60);
+    expect(reminders.activeTaskOffsets, {importedHw2.id: 60});
+
+    reminders.notificationsEnabled = true;
+    expect(await reminders.areNotificationsEnabled(), isTrue);
+    await container
+        .read(settingsActionsProvider.notifier)
+        .setDefaultTaskReminderMinutes(null);
+    expect(reminders.activeTaskOffsets, {importedHw2.id: 0});
+    expect(reminders.activeTaskDeadlineIds, isEmpty);
+
+    await container
+        .read(settingsActionsProvider.notifier)
+        .setTaskRemindersEnabled(false);
+    expect(reminders.activeTaskOffsets, isEmpty);
+    expect(reminders.activeTaskDeadlineIds, isEmpty);
   });
 }

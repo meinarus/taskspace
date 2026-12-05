@@ -8,6 +8,7 @@ import 'package:taskspace/data/repositories/drift_task_repository.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
+import 'package:taskspace/domain/models/reminder.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
 import 'package:taskspace/data/repositories/drift_organization_repository.dart';
 
@@ -766,5 +767,135 @@ void main() {
       (await organization.getCatalog()).ofKind(OrganizationKind.folder),
       isEmpty,
     );
+  });
+
+  test('Brightspace sync reports activeSyncedTaskIds and cancelledReminderTaskIds, inherits default reminders for late imports, and preserves muted sentinel across deadline removal', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = DriftTaskRepository(database);
+    const origin = 'https://school.example';
+    final syncedAt = DateTime(2026, 12, 1, 10, 0);
+
+    // 1. First sync:
+    // - a1: normal future deadline (3 days ahead) -> inherits default (null)
+    // - a2: late import (6 hours ahead) -> still inherits default (null) so
+    //   scheduler fires At deadline and future deadline extensions keep working
+    // - a3: already completed on Brightspace -> excluded from activeSyncedTaskIds
+    final first = await repository.syncBrightspaceCoursework(origin, [
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Math',
+        itemId: 'a1',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Future Homework',
+        dueAt: syncedAt.add(const Duration(days: 3)),
+      ),
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Math',
+        itemId: 'a2',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Urgent Quiz',
+        dueAt: syncedAt.add(const Duration(hours: 6)),
+      ),
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Math',
+        itemId: 'a3',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Already Done',
+        dueAt: syncedAt.add(const Duration(days: 2)),
+        completedAt: syncedAt.subtract(const Duration(hours: 1)),
+      ),
+    ], syncedAt);
+
+    final allAfterFirst = await repository.listTasks();
+    final futureTask = allAfterFirst.singleWhere(
+      (t) => t.brightspaceItemId == 'a1',
+    );
+    final lateTask = allAfterFirst.singleWhere(
+      (t) => t.brightspaceItemId == 'a2',
+    );
+    final doneTask = allAfterFirst.singleWhere(
+      (t) => t.brightspaceItemId == 'a3',
+    );
+
+    expect(futureTask.reminderMinutesBefore, isNull);
+    expect(lateTask.reminderMinutesBefore, isNull);
+    expect(doneTask.isCompleted, isTrue);
+    expect(
+      first.activeSyncedTaskIds,
+      unorderedEquals([futureTask.id, lateTask.id]),
+    );
+    expect(first.activeSyncedTaskIds, isNot(contains(doneTask.id)));
+    expect(first.completedTaskIds, isEmpty);
+    expect(first.cancelledReminderTaskIds, isEmpty);
+
+    // 2. Second sync:
+    // - a1 loses its deadline (dueAt becomes null) -> in cancelledReminderTaskIds
+    // - a2 becomes completed on Brightspace -> in both completedTaskIds and cancelledReminderTaskIds, NOT activeSyncedTaskIds
+    final second = await repository.syncBrightspaceCoursework(origin, [
+      const BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Math',
+        itemId: 'a1',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Future Homework',
+        dueAt: null,
+      ),
+      BrightspaceCourseworkItem(
+        courseId: '101',
+        courseName: 'Math',
+        itemId: 'a2',
+        kind: BrightspaceItemKind.assignment,
+        title: 'Urgent Quiz',
+        dueAt: syncedAt.add(const Duration(hours: 6)),
+        completedAt: syncedAt.add(const Duration(minutes: 30)),
+      ),
+    ], syncedAt.add(const Duration(hours: 1)));
+    expect(second.completedTaskIds, [lateTask.id]);
+    expect(
+      second.cancelledReminderTaskIds,
+      unorderedEquals([futureTask.id, lateTask.id]),
+    );
+    expect(second.activeSyncedTaskIds, isEmpty);
+
+    // 3. Muted sentinel (-1) is preserved when dueAt is removed, while custom >= 0 clears to null.
+    final mutedId = await repository.createTask(
+      TaskDraft(
+        title: 'Muted Task',
+        dueAt: syncedAt.add(const Duration(days: 2)),
+        reminderMinutesBefore: reminderMutedSentinel,
+      ),
+    );
+    await repository.updateTask(
+      mutedId,
+      const TaskDraft(
+        title: 'Muted Task',
+        dueAt: null,
+        reminderMinutesBefore: reminderMutedSentinel,
+      ),
+    );
+    expect(
+      (await repository.getTask(mutedId))!.reminderMinutesBefore,
+      reminderMutedSentinel,
+    );
+
+    final customId = await repository.createTask(
+      TaskDraft(
+        title: 'Custom Task',
+        dueAt: syncedAt.add(const Duration(days: 2)),
+        reminderMinutesBefore: 30,
+      ),
+    );
+    await repository.updateTask(
+      customId,
+      const TaskDraft(
+        title: 'Custom Task',
+        dueAt: null,
+        reminderMinutesBefore: 30,
+      ),
+    );
+    expect((await repository.getTask(customId))!.reminderMinutesBefore, isNull);
   });
 }

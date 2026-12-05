@@ -7,6 +7,7 @@ import '../../../../domain/models/app_preferences.dart';
 import '../../../../domain/models/brightspace_account.dart';
 import '../../../../domain/models/brightspace_coursework.dart';
 import '../../../../domain/models/planner_task.dart';
+import '../../../../domain/models/reminder.dart';
 import '../../../../domain/models/task_organization.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/surface_widgets.dart';
@@ -33,6 +34,93 @@ class SettingsScreen extends ConsumerWidget {
     );
     if (connected == true && context.mounted) {
       context.push('/brightspace/courses');
+    }
+  }
+
+  Future<void> _showDefaultReminderPicker(
+    BuildContext context, {
+    required String title,
+    required int? currentMinutes,
+    required List<int> presets,
+    required String nullOptionLabel,
+    required String atZeroLabel,
+    required Future<void> Function(int? minutes) onSelected,
+  }) async {
+    final normalizedCurrent =
+        currentMinutes != null &&
+            currentMinutes <= 0 &&
+            !presets.contains(currentMinutes)
+        ? null
+        : currentMinutes;
+    final options = <_DefaultReminderSelection>[
+      const _DefaultReminderSelection(null),
+      for (final minutes in presets) _DefaultReminderSelection(minutes),
+      if (normalizedCurrent != null && !presets.contains(normalizedCurrent))
+        _DefaultReminderSelection(normalizedCurrent),
+    ];
+    final picked = await showModalBottomSheet<_DefaultReminderSelection>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) {
+        final theme = Theme.of(context);
+        final maxHeight = MediaQuery.sizeOf(context).height * 0.72;
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BottomSheetHeader(title: title),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                    itemCount: options.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 2),
+                    itemBuilder: (context, index) {
+                      final option = options[index];
+                      final selected = option.minutes == normalizedCurrent;
+                      final label = option.minutes == null
+                          ? nullOptionLabel
+                          : formatReminderOffset(
+                              option.minutes,
+                              atZeroLabel: atZeroLabel,
+                            );
+                      return ListTile(
+                        selected: selected,
+                        leading: Icon(
+                          option.minutes == null
+                              ? Icons.notifications_off_outlined
+                              : Icons.notifications_none_outlined,
+                          size: 20,
+                        ),
+                        title: Text(
+                          label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: selected
+                            ? Icon(
+                                Icons.check_rounded,
+                                color: theme.colorScheme.primary,
+                              )
+                            : null,
+                        onTap: () => Navigator.pop(context, option),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null && context.mounted) {
+      await onSelected(picked.minutes);
     }
   }
 
@@ -562,15 +650,59 @@ class SettingsScreen extends ConsumerWidget {
                       ],
                       SwitchListTile(
                         title: const Text('Task reminders'),
+                        subtitle: const Text('Notify when tasks are due'),
                         value: prefs.taskRemindersEnabled,
                         onChanged: settingsActions.setTaskRemindersEnabled,
                       ),
+                      if (prefs.taskRemindersEnabled)
+                        _ReminderLeadTimeRow(
+                          rowKey: const Key('settings-default-task-reminder'),
+                          label: 'Default early reminder',
+                          valueLabel:
+                              prefs.defaultTaskReminderMinutes == null ||
+                                  prefs.defaultTaskReminderMinutes! <= 0
+                              ? 'None'
+                              : formatReminderOffset(
+                                  prefs.defaultTaskReminderMinutes,
+                                ),
+                          onTap: () => _showDefaultReminderPicker(
+                            context,
+                            title: 'Default early reminder',
+                            currentMinutes: prefs.defaultTaskReminderMinutes,
+                            presets: taskEarlyReminderPresets,
+                            nullOptionLabel: 'None',
+                            atZeroLabel: 'At deadline',
+                            onSelected:
+                                settingsActions.setDefaultTaskReminderMinutes,
+                          ),
+                        ),
                       const Divider(indent: 16, endIndent: 16),
                       SwitchListTile(
                         title: const Text('Class reminders'),
                         value: prefs.classRemindersEnabled,
                         onChanged: settingsActions.setClassRemindersEnabled,
                       ),
+                      if (prefs.classRemindersEnabled)
+                        _ReminderLeadTimeRow(
+                          rowKey: const Key('settings-default-class-reminder'),
+                          label: 'Default lead time',
+                          valueLabel: prefs.defaultClassReminderMinutes == null
+                              ? 'Manual only'
+                              : formatReminderOffset(
+                                  prefs.defaultClassReminderMinutes,
+                                  atZeroLabel: 'At class time',
+                                ),
+                          onTap: () => _showDefaultReminderPicker(
+                            context,
+                            title: 'Class reminder lead time',
+                            currentMinutes: prefs.defaultClassReminderMinutes,
+                            presets: classReminderPresets,
+                            nullOptionLabel: 'Manual only',
+                            atZeroLabel: 'At class time',
+                            onSelected:
+                                settingsActions.setDefaultClassReminderMinutes,
+                          ),
+                        ),
                       if (brightspaceAccount != null) ...[
                         const Divider(indent: 16, endIndent: 16),
                         SwitchListTile(
@@ -647,6 +779,86 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DefaultReminderSelection {
+  const _DefaultReminderSelection(this.minutes);
+
+  final int? minutes;
+}
+
+class _ReminderLeadTimeRow extends StatelessWidget {
+  const _ReminderLeadTimeRow({
+    required this.rowKey,
+    required this.label,
+    required this.valueLabel,
+    required this.onTap,
+  });
+
+  final Key rowKey;
+  final String label;
+  final String valueLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = TaskspaceColors.of(context);
+    return InkWell(
+      key: rowKey,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.subtleSurface,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        valueLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
