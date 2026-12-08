@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/surface_widgets.dart';
 import '../../organization/view_models/organization_providers.dart';
 import '../view_models/task_providers.dart';
+import 'task_completion_feedback.dart';
 import 'task_format.dart';
 
 class TaskListTile extends ConsumerWidget {
@@ -69,44 +69,12 @@ class TaskListTile extends ConsumerWidget {
                   : 'Complete ${task.title}',
               onChanged: busy
                   ? null
-                  : (value) async {
-                      final nextState = value!;
-                      final saved = await ref
-                          .read(taskActionsProvider.notifier)
-                          .setCompleted(task.id, nextState);
-                      if (!context.mounted) return;
-                      if (!saved) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Could not update the task. Try again.',
-                            ),
-                          ),
-                        );
-                        return;
-                      }
-                      HapticFeedback.lightImpact();
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              nextState
-                                  ? 'Completed "${task.title}"'
-                                  : 'Reopened "${task.title}"',
-                            ),
-                            action: task.repeat == null
-                                ? SnackBarAction(
-                                    label: 'Undo',
-                                    onPressed: () {
-                                      ref
-                                          .read(taskActionsProvider.notifier)
-                                          .setCompleted(task.id, !nextState);
-                                    },
-                                  )
-                                : null,
-                          ),
-                        );
+                  : (value) {
+                      toggleTaskCompletionWithFeedback(
+                        context,
+                        task: task,
+                        completed: value!,
+                      );
                     },
             ),
             const SizedBox(width: 4),

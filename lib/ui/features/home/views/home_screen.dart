@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,52 +12,13 @@ import '../../organization/view_models/organization_providers.dart';
 import '../../schedule/view_models/schedule_providers.dart';
 import '../../schedule/views/schedule_format.dart';
 import '../../tasks/view_models/task_providers.dart';
+import '../../tasks/views/task_completion_feedback.dart';
 import '../../tasks/views/task_list_tile.dart';
 import '../../tasks/views/task_quick_add_sheet.dart';
 import '../view_models/home_overview_providers.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
-
-  Future<void> _toggleComplete(
-    BuildContext context,
-    WidgetRef ref,
-    PlannerTask task,
-  ) async {
-    final nextState = !task.isCompleted;
-    final saved = await ref
-        .read(taskActionsProvider.notifier)
-        .setCompleted(task.id, nextState);
-    if (!context.mounted) return;
-    if (!saved) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not update the task. Try again.')),
-      );
-      return;
-    }
-    HapticFeedback.lightImpact();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            nextState
-                ? 'Completed "${task.title}"'
-                : 'Reopened "${task.title}"',
-          ),
-          action: task.repeat == null
-              ? SnackBarAction(
-                  label: 'Undo',
-                  onPressed: () {
-                    ref
-                        .read(taskActionsProvider.notifier)
-                        .setCompleted(task.id, !nextState);
-                  },
-                )
-              : null,
-        ),
-      );
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -315,7 +275,10 @@ class HomeScreen extends ConsumerWidget {
                                   isFirst: i == 0,
                                   isLast: i == data.todayTimeline.length - 1,
                                   onToggleTask: (task) =>
-                                      _toggleComplete(context, ref, task),
+                                      toggleTaskCompletionWithFeedback(
+                                        context,
+                                        task: task,
+                                      ),
                                 ),
                             ],
                           ),
