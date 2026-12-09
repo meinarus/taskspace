@@ -38,25 +38,26 @@ final taskProvider = FutureProvider.autoDispose.family<PlannerTask?, int>((
   return ref.watch(taskRepositoryProvider).getTask(id);
 });
 
-final taskActionsProvider =
-    NotifierProvider.autoDispose<TaskActions, AsyncValue<void>>(
-      TaskActions.new,
-    );
+final taskActionsProvider = NotifierProvider<TaskActions, AsyncValue<void>>(
+  TaskActions.new,
+);
 
 class TaskActions extends Notifier<AsyncValue<void>> {
+  int _activeOperations = 0;
+
   @override
   AsyncValue<void> build() => const AsyncData(null);
 
   Future<int?> createTask(TaskDraft draft) async {
-    state = const AsyncLoading();
+    _beginOperation();
     try {
       final repository = ref.read(taskRepositoryProvider);
       final id = await repository.createTask(draft);
-      await _reconcileTaskReminder(id);
-      if (ref.mounted) state = const AsyncData(null);
+      await _reconcileTaskReminderSafely(id);
+      _endOperation();
       return id;
     } catch (error, stackTrace) {
-      if (ref.mounted) state = AsyncError(error, stackTrace);
+      _failOperation(error, stackTrace);
       return null;
     }
   }
@@ -64,24 +65,36 @@ class TaskActions extends Notifier<AsyncValue<void>> {
   Future<bool> updateTask(int id, TaskDraft draft) =>
       _changeTask(id, (repository) async {
         await repository.updateTask(id, draft);
-        await _reconcileTaskReminder(id);
+        await _reconcileTaskReminderSafely(id);
       });
 
   Future<bool> deleteTask(int id) => _changeTask(id, (repository) async {
     await repository.deleteTask(id);
-    await ref.read(remindersMutexProvider).synchronized(() async {
-      await ref.read(reminderSchedulerProvider).cancelTaskReminder(id);
-    });
+    try {
+      await ref.read(remindersMutexProvider).synchronized(() async {
+        await ref.read(reminderSchedulerProvider).cancelTaskReminder(id);
+      });
+    } catch (_) {
+      // Reminder cancellation errors must not report a committed delete as failed.
+    }
   });
 
   Future<bool> setCompleted(int id, bool completed) =>
       _changeTask(id, (repository) async {
         final nextId = await repository.setCompleted(id, completed);
-        await _reconcileTaskReminder(id);
+        await _reconcileTaskReminderSafely(id);
         if (nextId != null) {
-          await _reconcileTaskReminder(nextId);
+          await _reconcileTaskReminderSafely(nextId);
         }
       });
+
+  Future<void> _reconcileTaskReminderSafely(int taskId) async {
+    try {
+      await _reconcileTaskReminder(taskId);
+    } catch (_) {
+      // Reminder reconciliation errors must not report a committed write as failed.
+    }
+  }
 
   Future<void> _reconcileTaskReminder(int taskId) async {
     final mutex = ref.read(remindersMutexProvider);
@@ -106,17 +119,36 @@ class TaskActions extends Notifier<AsyncValue<void>> {
     int id,
     Future<void> Function(TaskRepository) operation,
   ) async {
-    state = const AsyncLoading();
+    _beginOperation();
     try {
       await operation(ref.read(taskRepositoryProvider));
       if (ref.mounted) {
         ref.invalidate(taskProvider(id));
-        state = const AsyncData(null);
       }
+      _endOperation();
       return true;
     } catch (error, stackTrace) {
-      if (ref.mounted) state = AsyncError(error, stackTrace);
+      _failOperation(error, stackTrace);
       return false;
+    }
+  }
+
+  void _beginOperation() {
+    _activeOperations++;
+    if (ref.mounted) state = const AsyncLoading();
+  }
+
+  void _endOperation() {
+    if (_activeOperations > 0) _activeOperations--;
+    if (ref.mounted && _activeOperations == 0) {
+      state = const AsyncData(null);
+    }
+  }
+
+  void _failOperation(Object error, StackTrace stackTrace) {
+    if (_activeOperations > 0) _activeOperations--;
+    if (ref.mounted && _activeOperations == 0) {
+      state = AsyncError(error, stackTrace);
     }
   }
 }

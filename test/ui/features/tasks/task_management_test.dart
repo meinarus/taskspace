@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +11,7 @@ import 'package:taskspace/domain/models/brightspace_coursework.dart';
 import 'package:taskspace/domain/models/planner_task.dart';
 import 'package:taskspace/domain/models/reminder.dart';
 import 'package:taskspace/domain/models/task_organization.dart';
+import 'package:taskspace/ui/features/home/view_models/home_overview_providers.dart';
 import 'package:taskspace/ui/features/organization/view_models/organization_providers.dart';
 import 'package:taskspace/ui/features/schedule/view_models/schedule_providers.dart';
 import 'package:taskspace/ui/features/tasks/view_models/task_providers.dart';
@@ -852,4 +855,200 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Undo snackbar still appears after the completed task row unmounts and Undo restores it',
+    (tester) async {
+      final scheduler = _ControlledReminderScheduler();
+      final taskId = await repository.createTask(
+        TaskDraft(
+          title: 'Solo Task',
+          dueAt: DateTime.now().add(const Duration(days: 2)),
+        ),
+      );
+      await launchApp(tester, repository, reminderScheduler: scheduler);
+
+      // Pause reminder reconciliation until after the completed row has unmounted.
+      scheduler.syncStarted = Completer<void>();
+      scheduler.allowSyncFinish = Completer<void>();
+
+      await tester.tap(find.byType(Checkbox).first);
+      await scheduler.syncStarted!.future;
+      await tester.pumpAndSettle();
+
+      // The only active task row is now unmounted from the All filter list.
+      expect(find.text('Solo Task'), findsNothing);
+      expect(find.text('Everything is done here.'), findsOneWidget);
+
+      // Release reminder reconciliation -> Undo snackbar must still show.
+      scheduler.allowSyncFinish!.complete();
+      scheduler.syncStarted = null;
+      scheduler.allowSyncFinish = null;
+      await tester.pumpAndSettle();
+
+      expect(find.text('Completed "Solo Task"'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
+
+      // Tapping Undo after the originating TaskListTile was disposed restores it.
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(repository.records[taskId]?.isCompleted, isFalse);
+      expect(find.text('Solo Task'), findsOneWidget);
+      expect(find.text('Completed "Solo Task"'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Reopening the only completed task shows Undo and Undo completes it again',
+    (tester) async {
+      final taskId = await repository.createTask(
+        const TaskDraft(title: 'Finished Task'),
+      );
+      await repository.setCompleted(taskId, true);
+      await launchApp(tester, repository);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Completed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Finished Task'), findsOneWidget);
+
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Finished Task'), findsNothing);
+      expect(find.text('Reopened "Finished Task"'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(repository.records[taskId]?.isCompleted, isTrue);
+      expect(find.text('Finished Task'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Task Details shows Undo even if reminder sync fails, and Undo surfaces error if task was deleted',
+    (tester) async {
+      final scheduler = _ControlledReminderScheduler()..throwOnSync = true;
+      final taskId = await repository.createTask(
+        TaskDraft(
+          title: 'Detail Undo Task',
+          dueAt: DateTime.now().add(const Duration(days: 1)),
+        ),
+      );
+      await launchApp(tester, repository, reminderScheduler: scheduler);
+
+      await tester.tap(find.text('Detail Undo Task'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mark as completed'), findsOneWidget);
+
+      // Even though reminder cancellation throws, the committed write succeeds and shows Undo.
+      await tester.tap(find.text('Mark as completed'));
+      await tester.pumpAndSettle();
+
+      expect(repository.records[taskId]?.isCompleted, isTrue);
+      expect(find.text('Mark as pending'), findsOneWidget);
+      expect(find.text('Completed "Detail Undo Task"'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(repository.records[taskId]?.isCompleted, isFalse);
+      expect(find.text('Mark as completed'), findsOneWidget);
+
+      // Complete again, delete the task externally, then tap Undo -> clean error toast.
+      scheduler.throwOnSync = false;
+      await tester.tap(find.text('Mark as completed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsOneWidget);
+
+      await repository.deleteTask(taskId);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.text('Could not undo the task update. Try again.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Home timeline task completion stays alive without watched TaskListTile and supports Undo',
+    (tester) async {
+      final now = DateTime(2026, 12, 9, 10, 0);
+      final org = MemoryOrganizationRepository();
+      final schedules = MemoryScheduleRepository(org);
+      addTearDown(schedules.close);
+      addTearDown(org.close);
+
+      final taskId = await repository.createTask(
+        TaskDraft(title: 'Today Quiz', dueAt: DateTime(2026, 12, 9, 15, 0)),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            homeClockProvider.overrideWithValue(() => now),
+            taskRepositoryProvider.overrideWithValue(repository),
+            scheduleRepositoryProvider.overrideWithValue(schedules),
+            schedulesProvider.overrideWith((ref) => Stream.value(const [])),
+            organizationCatalogProvider.overrideWith(
+              (ref) => Stream.value(const OrganizationCatalog()),
+            ),
+            reminderSchedulerProvider.overrideWithValue(
+              FakeReminderScheduler(),
+            ),
+          ],
+          child: const TaskspaceApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Today Quiz'), findsOneWidget);
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+
+      expect(repository.records[taskId]?.isCompleted, isTrue);
+      expect(find.text('Completed "Today Quiz"'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(repository.records[taskId]?.isCompleted, isFalse);
+      expect(find.text('Today Quiz'), findsOneWidget);
+    },
+  );
+}
+
+class _ControlledReminderScheduler extends FakeReminderScheduler {
+  Completer<void>? syncStarted;
+  Completer<void>? allowSyncFinish;
+  bool throwOnSync = false;
+
+  @override
+  Future<void> syncTaskReminder(
+    PlannerTask task, {
+    int? defaultMinutesBefore,
+  }) async {
+    if (throwOnSync) {
+      throw StateError('Simulated reminder sync failure');
+    }
+    if (syncStarted != null && !syncStarted!.isCompleted) {
+      syncStarted!.complete();
+    }
+    if (allowSyncFinish != null) {
+      await allowSyncFinish!.future;
+    }
+    await super.syncTaskReminder(
+      task,
+      defaultMinutesBefore: defaultMinutesBefore,
+    );
+  }
 }

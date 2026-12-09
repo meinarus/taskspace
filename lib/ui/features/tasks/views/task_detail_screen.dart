@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +10,7 @@ import '../../../core/widgets/surface_widgets.dart';
 import '../../organization/views/task_organization_summary.dart';
 import '../../settings/view_models/settings_providers.dart';
 import '../view_models/task_providers.dart';
+import 'task_completion_feedback.dart';
 import 'task_format.dart';
 
 class TaskDetailScreen extends ConsumerWidget {
@@ -167,26 +167,11 @@ class TaskDetailScreen extends ConsumerWidget {
                           FilledButton.icon(
                             onPressed: busy
                                 ? null
-                                : () async {
-                                    final saved = await ref
-                                        .read(taskActionsProvider.notifier)
-                                        .setCompleted(
-                                          task.id,
-                                          !task.isCompleted,
-                                        );
-                                    if (!context.mounted) return;
-                                    if (!saved) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'Could not update the task. Try again.',
-                                              ),
-                                            ),
-                                          );
-                                    } else {
-                                      HapticFeedback.lightImpact();
-                                    }
+                                : () {
+                                    toggleTaskCompletionWithFeedback(
+                                      context,
+                                      task: task,
+                                    );
                                   },
                             icon: Icon(
                               task.isCompleted ? Icons.undo : Icons.check,
