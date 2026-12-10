@@ -1,4 +1,4 @@
-package com.taskspace.taskspace
+package com.meinarus.taskspace
 
 import android.app.ActivityOptions
 import android.app.PendingIntent
