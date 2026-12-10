@@ -1,0 +1,147 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0). Leave empty to use pubspec.yaml version.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish Signed APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+
+          with open("pubspec.yaml", "r", encoding="utf-8") as f:
+              pubspec = f.read()
+
+          match = re.search(r"^version:\s*([^\s+#]+)(?:\+(\d+))?", pubspec, re.MULTILINE)
+          if not match:
+              raise SystemExit("Could not read version from pubspec.yaml")
+
+          pubspec_name = match.group(1)
+          pubspec_code = int(match.group(2) or "1")
+
+          event = os.environ["EVENT_NAME"]
+          if event == "workflow_dispatch":
+              tag = os.environ.get("INPUT_TAG", "").strip() or f"v{pubspec_name}"
+          else:
+              tag = os.environ["REF_NAME"].strip()
+
+          if not tag.startswith("v"):
+              tag = f"v{tag}"
+
+          version_name = tag[1:]
+          run_number = int(os.environ.get("RUN_NUMBER", "1"))
+          build_number = max(pubspec_code, run_number)
+          is_prerelease = "true" if "-" in version_name else "false"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"tag={tag}\n")
+              out.write(f"version_name={version_name}\n")
+              out.write(f"build_number={build_number}\n")
+              out.write(f"prerelease={is_prerelease}\n")
+          PY
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Configure Android release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for secret_name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!secret_name}" ]; then
+              echo "::error::Missing required repository secret: $secret_name"
+              exit 1
+            fi
+          done
+
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/upload-keystore.jks
+
+          python3 - <<'PY'
+          import os
+
+          def escape_prop(value: str) -> str:
+              return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+
+          lines = [
+              f"storePassword={escape_prop(os.environ['KEYSTORE_PASSWORD'])}",
+              f"keyPassword={escape_prop(os.environ['KEY_PASSWORD'])}",
+              f"keyAlias={escape_prop(os.environ['KEY_ALIAS'])}",
+              "storeFile=upload-keystore.jks",
+          ]
+          with open("android/key.properties", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Build signed release APK
+        env:
+          REQUIRE_RELEASE_SIGNING: 'true'
+        run: |
+          flutter build apk --release \
+            --build-name="${{ steps.meta.outputs.version_name }}" \
+            --build-number="${{ steps.meta.outputs.build_number }}"
+
+      - name: Prepare release asset
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/taskspace-${{ steps.meta.outputs.tag }}.apk"
+
+      - name: Clean up signing credentials
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Taskspace ${{ steps.meta.outputs.tag }}
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          generate_release_notes: true
+          files: dist/taskspace-${{ steps.meta.outputs.tag }}.apk

@@ -10,9 +10,9 @@ import '../../domain/models/planner_task.dart';
 import '../../domain/models/task_organization.dart';
 
 const String tasksWidgetAndroidProvider =
-    'com.taskspace.taskspace.TasksWidgetProvider';
+    'com.meinarus.taskspace.TasksWidgetProvider';
 const String scheduleWidgetAndroidProvider =
-    'com.taskspace.taskspace.ScheduleWidgetProvider';
+    'com.meinarus.taskspace.ScheduleWidgetProvider';
 
 const String tasksWidgetDataKey = 'tasks_widget_payload';
 const String scheduleWidgetDataKey = 'schedule_widget_payload';

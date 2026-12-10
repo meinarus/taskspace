@@ -1,4 +1,4 @@
-package com.taskspace.taskspace
+package com.meinarus.taskspace
 
 import android.content.Context
 import android.content.Intent
@@ -14,7 +14,7 @@ class WidgetRemoteViewsService : RemoteViewsService() {
     }
 
     companion object {
-        const val EXTRA_WIDGET_KIND = "com.taskspace.taskspace.EXTRA_WIDGET_KIND"
+        const val EXTRA_WIDGET_KIND = "com.meinarus.taskspace.EXTRA_WIDGET_KIND"
         const val KIND_TASKS = "tasks"
         const val KIND_SCHEDULE = "schedule"
     }
