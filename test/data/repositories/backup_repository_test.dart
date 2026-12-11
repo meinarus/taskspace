@@ -24,6 +24,17 @@ import '../../support/fake_home_widget_updater.dart';
 import '../../support/fake_reminder_scheduler.dart';
 import '../../support/memory_preferences_repository.dart';
 
+class _ThrowingHomeWidgetUpdater extends FakeHomeWidgetUpdater {
+  @override
+  Future<void> updateWidgets({
+    required List<PlannerTask> tasks,
+    required List<ClassScheduleEntry> schedules,
+    OrganizationCatalog? catalog,
+  }) async {
+    throw StateError('Simulated widget update failure');
+  }
+}
+
 void main() {
   group('PlannerBackup.parseJson validation', () {
     Map<String, dynamic> validJson() => {
@@ -779,6 +790,73 @@ void main() {
         reminders.activeTaskOffsets[mergedTask.id],
         defaultTaskReminderMinutes,
       );
+    });
+
+    test('BackupActions.restoreBackup still succeeds when post-commit widget update throws', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final organization = DriftOrganizationRepository(db);
+      final tasks = DriftTaskRepository(db);
+      final schedules = DriftScheduleRepository(db);
+      final backupRepo = DriftBackupRepository(db);
+      final api = FakeBrightspaceApi();
+      final brightspace = BrightspaceRepository(
+        api: api,
+        storage: MemoryBrightspaceStorage(),
+      );
+      final reminders = FakeReminderScheduler();
+      final throwingWidgets = _ThrowingHomeWidgetUpdater();
+      final prefs = MemoryPreferencesRepository();
+      addTearDown(api.close);
+      addTearDown(throwingWidgets.close);
+      addTearDown(prefs.close);
+
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          taskRepositoryProvider.overrideWithValue(tasks),
+          organizationRepositoryProvider.overrideWithValue(organization),
+          scheduleRepositoryProvider.overrideWithValue(schedules),
+          backupRepositoryProvider.overrideWithValue(backupRepo),
+          brightspaceRepositoryProvider.overrideWithValue(brightspace),
+          reminderSchedulerProvider.overrideWithValue(reminders),
+          homeWidgetUpdaterProvider.overrideWithValue(throwingWidgets),
+          preferencesRepositoryProvider.overrideWithValue(prefs),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final backup = PlannerBackup(
+        exportedAt: DateTime(2026, 12, 11),
+        subjects: const [],
+        folders: const [],
+        labels: const [],
+        tasks: [
+          BackupTaskRecord(
+            id: 1,
+            title: 'Restored Task',
+            notes: '',
+            dueAt: null,
+            priority: TaskPriority.medium,
+            isCompleted: false,
+            createdAt: DateTime(2026, 12, 11),
+            updatedAt: DateTime(2026, 12, 11),
+            completedAt: null,
+            subjectId: null,
+            folderId: null,
+            labelIds: const [],
+            reminderMinutesBefore: null,
+          ),
+        ],
+        schedules: const [],
+      );
+
+      final feedback = await container
+          .read(backupActionsProvider.notifier)
+          .restoreBackup(backup, mode: BackupRestoreMode.replace);
+
+      expect(feedback.kind, BackupFeedbackKind.success);
+      expect((await tasks.listTasks()).map((t) => t.title), ['Restored Task']);
     });
   });
 }

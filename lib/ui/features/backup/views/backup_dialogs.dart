@@ -70,7 +70,11 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
   Future<void> _copyJson() async {
     final json = _jsonString;
     if (json == null) return;
-    await Clipboard.setData(ClipboardData(text: json));
+    try {
+      await Clipboard.setData(ClipboardData(text: json));
+    } catch (_) {
+      return;
+    }
     if (!mounted) return;
     HapticFeedback.lightImpact();
     setState(() => _copied = true);
@@ -95,149 +99,152 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
     final json = _jsonString;
     final sizeBytes = json == null ? 0 : utf8.encode(json).length;
 
-    return AlertDialog(
-      title: const Text('Export backup'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Brightspace sign-in details are never included.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (_loadError != null)
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: const Text('Export backup'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Text(
-                  _loadError!,
-                  style: TextStyle(color: theme.colorScheme.error),
-                )
-              else if (snapshot == null || json == null)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else ...[
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: tokens.subtleSurface,
-                    borderRadius: BorderRadius.circular(14),
+                  'Brightspace sign-in details are never included.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.data_object_rounded,
-                            size: 18,
-                            color: theme.colorScheme.primary,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              snapshot.suggestedFileName(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelLarge,
+                ),
+                const SizedBox(height: 16),
+                if (_loadError != null)
+                  Text(
+                    _loadError!,
+                    style: TextStyle(color: theme.colorScheme.error),
+                  )
+                else if (snapshot == null || json == null)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: tokens.subtleSurface,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.data_object_rounded,
+                              size: 18,
+                              color: theme.colorScheme.primary,
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            _formatBytes(sizeBytes),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                snapshot.suggestedFileName(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelLarge,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${snapshot.tasks.length} tasks · '
-                        '${snapshot.schedules.length} classes · '
-                        '${snapshot.groupCount} groups',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                            const SizedBox(width: 8),
+                            Text(
+                              _formatBytes(sizeBytes),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${snapshot.tasks.length} tasks · '
+                          '${snapshot.schedules.length} classes · '
+                          '${snapshot.groupCount} groups',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => setState(() => _showJson = !_showJson),
+                        icon: Icon(
+                          _showJson
+                              ? Icons.keyboard_arrow_up
+                              : Icons.keyboard_arrow_down,
+                          size: 18,
+                        ),
+                        label: Text(_showJson ? 'Hide JSON' : 'Preview JSON'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _saving ? null : _copyJson,
+                        icon: Icon(
+                          _copied ? Icons.check : Icons.copy_rounded,
+                          size: 16,
+                        ),
+                        label: Text(_copied ? 'Copied' : 'Copy JSON'),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    TextButton.icon(
-                      onPressed: () => setState(() => _showJson = !_showJson),
-                      icon: Icon(
-                        _showJson
-                            ? Icons.keyboard_arrow_up
-                            : Icons.keyboard_arrow_down,
-                        size: 18,
+                  if (_showJson)
+                    Container(
+                      height: 160,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: tokens.subtleSurface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: tokens.cardBorder),
                       ),
-                      label: Text(_showJson ? 'Hide JSON' : 'Preview JSON'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _saving ? null : _copyJson,
-                      icon: Icon(
-                        _copied ? Icons.check : Icons.copy_rounded,
-                        size: 16,
-                      ),
-                      label: Text(_copied ? 'Copied' : 'Copy JSON'),
-                    ),
-                  ],
-                ),
-                if (_showJson)
-                  Container(
-                    height: 160,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: tokens.subtleSurface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: tokens.cardBorder),
-                    ),
-                    child: SingleChildScrollView(
-                      child: SelectableText(
-                        json,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontFamily: 'monospace',
+                      child: SingleChildScrollView(
+                        child: SelectableText(
+                          json,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontFamily: 'monospace',
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                if (_copied) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Copied backup JSON to clipboard.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.successFg,
-                      fontWeight: FontWeight.w600,
+                  if (_copied) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Copied backup JSON to clipboard.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.successFg,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ],
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            onPressed: snapshot == null || _saving ? null : _saveFile,
+            icon: const Icon(Icons.download_rounded, size: 16),
+            label: Text(_saving ? 'Saving…' : 'Save file'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: const Text('Close'),
-        ),
-        FilledButton.icon(
-          onPressed: snapshot == null || _saving ? null : _saveFile,
-          icon: const Icon(Icons.download_rounded, size: 16),
-          label: Text(_saving ? 'Saving…' : 'Save file'),
-        ),
-      ],
     );
   }
 }
@@ -286,7 +293,12 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
   }
 
   Future<void> _pasteClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    ClipboardData? data;
+    try {
+      data = await Clipboard.getData(Clipboard.kTextPlain);
+    } catch (_) {
+      return;
+    }
     final text = data?.text;
     if (text == null || text.trim().isEmpty || !mounted) return;
     setState(() {
@@ -361,128 +373,136 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return AlertDialog(
-      title: const Text('Import backup'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _chooseFile,
-                icon: const Icon(Icons.upload_file_outlined, size: 18),
-                label: Text(
-                  _pickedBackup == null
-                      ? 'Choose backup file'
-                      : 'File ready (${_pickedBackup!.tasks.length} tasks, '
-                            '${_pickedBackup!.schedules.length} classes)',
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: const Text('Import backup'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _chooseFile,
+                  icon: const Icon(Icons.upload_file_outlined, size: 18),
+                  label: Text(
+                    _pickedBackup == null
+                        ? 'Choose backup file'
+                        : 'File ready (${_pickedBackup!.tasks.length} tasks, '
+                              '${_pickedBackup!.schedules.length} classes)',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Or paste JSON',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Or paste JSON',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                  ),
-                  TextButton.icon(
-                    onPressed: _busy ? null : _pasteClipboard,
-                    icon: const Icon(Icons.content_paste_rounded, size: 15),
-                    label: const Text('Paste'),
-                  ),
-                ],
-              ),
-              TextField(
-                key: const ValueKey('import-backup-json'),
-                controller: _jsonController,
-                enabled: !_busy,
-                minLines: 2,
-                maxLines: 4,
-                onChanged: (_) {
-                  if (_pickedBackup != null || _error != null) {
-                    setState(() {
-                      _pickedBackup = null;
-                      _error = null;
-                    });
-                  }
-                },
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'RESTORATION MODE',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                ),
-              ),
-              const SizedBox(height: 8),
-              RadioGroup<BackupRestoreMode>(
-                groupValue: _mode,
-                onChanged: (value) {
-                  if (!_busy && value != null) {
-                    setState(() => _mode = value);
-                  }
-                },
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _RestoreModeTile(
-                      value: BackupRestoreMode.merge,
-                      title: 'Merge with current data',
-                      subtitle:
-                          'Adds new items without removing existing entries.',
-                      selected: _mode == BackupRestoreMode.merge,
-                      onTap: _busy
-                          ? null
-                          : () =>
-                                setState(() => _mode = BackupRestoreMode.merge),
-                    ),
-                    const SizedBox(height: 8),
-                    _RestoreModeTile(
-                      value: BackupRestoreMode.replace,
-                      title: 'Replace current planner data',
-                      subtitle: 'Overwrites all current local planner records.',
-                      selected: _mode == BackupRestoreMode.replace,
-                      onTap: _busy
-                          ? null
-                          : () => setState(
-                              () => _mode = BackupRestoreMode.replace,
-                            ),
+                    TextButton.icon(
+                      onPressed: _busy ? null : _pasteClipboard,
+                      icon: const Icon(Icons.content_paste_rounded, size: 15),
+                      label: const Text('Paste'),
                     ),
                   ],
                 ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+                TextField(
+                  key: const ValueKey('import-backup-json'),
+                  controller: _jsonController,
+                  enabled: !_busy,
+                  minLines: 2,
+                  maxLines: 4,
+                  onChanged: (_) {
+                    if (_pickedBackup != null || _error != null) {
+                      setState(() {
+                        _pickedBackup = null;
+                        _error = null;
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'RESTORATION MODE',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                RadioGroup<BackupRestoreMode>(
+                  groupValue: _mode,
+                  onChanged: (value) {
+                    if (!_busy && value != null) {
+                      setState(() => _mode = value);
+                    }
+                  },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _RestoreModeTile(
+                        value: BackupRestoreMode.merge,
+                        title: 'Merge with current data',
+                        subtitle:
+                            'Adds new items without removing existing entries.',
+                        selected: _mode == BackupRestoreMode.merge,
+                        onTap: _busy
+                            ? null
+                            : () => setState(
+                                () => _mode = BackupRestoreMode.merge,
+                              ),
+                      ),
+                      const SizedBox(height: 8),
+                      _RestoreModeTile(
+                        value: BackupRestoreMode.replace,
+                        title: 'Replace current planner data',
+                        subtitle:
+                            'Overwrites all current local planner records.',
+                        selected: _mode == BackupRestoreMode.replace,
+                        onTap: _busy
+                            ? null
+                            : () => setState(
+                                () => _mode = BackupRestoreMode.replace,
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: _busy ? null : _import,
+            icon: _busy
+                ? const SizedBox.square(
+                    dimension: 15,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.check, size: 16),
+            label: Text(_busy ? 'Importing…' : 'Import'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton.icon(
-          onPressed: _busy ? null : _import,
-          icon: _busy
-              ? const SizedBox.square(
-                  dimension: 15,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.check, size: 16),
-          label: Text(_busy ? 'Importing…' : 'Import'),
-        ),
-      ],
     );
   }
 }
