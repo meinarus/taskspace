@@ -10,6 +10,7 @@ import 'package:taskspace/app/app.dart';
 import 'package:taskspace/app/providers.dart';
 import 'package:taskspace/data/repositories/brightspace_repository.dart';
 import 'package:taskspace/data/repositories/preferences_repository.dart';
+import 'package:taskspace/data/services/taskspace_mutex.dart';
 import 'package:taskspace/domain/models/app_preferences.dart';
 import 'package:taskspace/domain/models/brightspace_account.dart';
 import 'package:taskspace/domain/models/brightspace_coursework.dart';
@@ -28,6 +29,16 @@ import '../../../support/memory_organization_repository.dart';
 import '../../../support/memory_preferences_repository.dart';
 import '../../../support/memory_schedule_repository.dart';
 import '../../../support/memory_task_repository.dart';
+
+class _AsyncYieldMutex implements TaskspaceMutex {
+  final InMemoryTaskspaceMutex _inner = InMemoryTaskspaceMutex();
+
+  @override
+  Future<T> synchronized<T>(Future<T> Function() action) async {
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    return _inner.synchronized(action);
+  }
+}
 
 class _DelayedPreferencesRepository extends MemoryPreferencesRepository {
   _DelayedPreferencesRepository(this._diskPrefs, this._gate);
@@ -639,4 +650,84 @@ void main() {
       'Applied Linear Algebra',
     );
   });
+
+  testWidgets(
+    'Settings Import handles async mutex delay and BOM-prefixed file in Replace mode',
+    (tester) async {
+      await tasks.createTask(const TaskDraft(title: 'Saved Task'));
+      final exportedJson = (await backupRepository.exportBackup())
+          .toJsonString();
+      await tasks.createTask(const TaskDraft(title: 'Temporary Task'));
+
+      final asyncMutex = _AsyncYieldMutex();
+      final asyncBrightspace = BrightspaceRepository(
+        api: api,
+        storage: MemoryBrightspaceStorage(),
+        mutex: asyncMutex,
+      );
+      fileService.nextPickContent = '\uFEFF$exportedJson';
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            taskRepositoryProvider.overrideWithValue(tasks),
+            organizationRepositoryProvider.overrideWithValue(organization),
+            scheduleRepositoryProvider.overrideWithValue(schedules),
+            backupRepositoryProvider.overrideWithValue(backupRepository),
+            backupFileServiceProvider.overrideWithValue(fileService),
+            preferencesRepositoryProvider.overrideWithValue(preferences),
+            brightspaceMutexProvider.overrideWithValue(asyncMutex),
+            remindersMutexProvider.overrideWithValue(asyncMutex),
+            brightspaceRepositoryProvider.overrideWithValue(asyncBrightspace),
+            brightspaceSyncSchedulerProvider.overrideWithValue(
+              FakeBrightspaceSyncScheduler(),
+            ),
+            reminderSchedulerProvider.overrideWithValue(reminderScheduler),
+            homeWidgetUpdaterProvider.overrideWithValue(widgetUpdater),
+          ],
+          child: const TaskspaceApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Settings'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Import'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.text('Import')),
+        alignment: 0.3,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Import'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Choose backup file'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('File ready (1 tasks'), findsOneWidget);
+
+      await tester.tap(find.text('Replace current planner data'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Import'));
+      await tester.pumpAndSettle();
+      expect(find.text('Replace current data?'), findsOneWidget);
+
+      await tester.tap(find.text('Replace data'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Restored 1 tasks, 0 classes, and 0 groups.'),
+        findsOneWidget,
+      );
+      expect(tasks.records.values.map((t) => t.title), ['Saved Task']);
+    },
+  );
 }

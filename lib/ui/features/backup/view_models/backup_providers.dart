@@ -31,14 +31,13 @@ class BackupActions extends Notifier<AsyncValue<void>> {
     }
     state = const AsyncLoading();
     try {
-      final backup =
-          snapshot ?? await ref.read(backupRepositoryProvider).exportBackup();
-      final saved = await ref
-          .read(backupFileServiceProvider)
-          .saveBackupFile(
-            suggestedName: backup.suggestedFileName(),
-            content: backup.toJsonString(),
-          );
+      final backupRepo = ref.read(backupRepositoryProvider);
+      final fileService = ref.read(backupFileServiceProvider);
+      final backup = snapshot ?? await backupRepo.exportBackup();
+      final saved = await fileService.saveBackupFile(
+        suggestedName: backup.suggestedFileName(),
+        content: backup.toJsonString(),
+      );
       if (ref.mounted) state = const AsyncData(null);
       if (!saved) {
         return const BackupFeedback(
@@ -75,12 +74,15 @@ class BackupActions extends Notifier<AsyncValue<void>> {
     }
     state = const AsyncLoading();
     try {
-      final raw = await ref.read(backupFileServiceProvider).pickBackupFile();
+      final fileService = ref.read(backupFileServiceProvider);
+      final raw = await fileService.pickBackupFile();
       if (raw == null) {
         if (ref.mounted) state = const AsyncData(null);
         return (backup: null, error: null);
       }
-      final parsed = PlannerBackup.parseJson(raw);
+      final parsed = PlannerBackup.parseJson(
+        raw.replaceFirst('\uFEFF', '').trim(),
+      );
       if (ref.mounted) state = const AsyncData(null);
       return (backup: parsed, error: null);
     } catch (error, stackTrace) {
@@ -102,7 +104,10 @@ class BackupActions extends Notifier<AsyncValue<void>> {
     String raw,
   ) {
     try {
-      return (backup: PlannerBackup.parseJson(raw), error: null);
+      return (
+        backup: PlannerBackup.parseJson(raw.replaceFirst('\uFEFF', '').trim()),
+        error: null,
+      );
     } catch (error) {
       return (
         backup: null,
@@ -129,6 +134,7 @@ class BackupActions extends Notifier<AsyncValue<void>> {
     }
     state = const AsyncLoading();
     try {
+      final backupRepo = ref.read(backupRepositoryProvider);
       final brightspace = ref.read(brightspaceRepositoryProvider);
       final remindersMutex = ref.read(remindersMutexProvider);
       final taskRepo = ref.read(taskRepositoryProvider);
@@ -150,9 +156,10 @@ class BackupActions extends Notifier<AsyncValue<void>> {
                 ]
               : const <int>[];
 
-          final restoreResult = await ref
-              .read(backupRepositoryProvider)
-              .restoreBackup(backup, mode: mode);
+          final restoreResult = await backupRepo.restoreBackup(
+            backup,
+            mode: mode,
+          );
 
           if (mode == BackupRestoreMode.replace &&
               restoreResult.preRestoreEpoch != null &&
@@ -169,34 +176,39 @@ class BackupActions extends Notifier<AsyncValue<void>> {
             }
           }
 
-          if (mode == BackupRestoreMode.replace) {
-            for (final taskId in existingTaskIds) {
-              await scheduler.cancelTaskReminder(taskId);
+          try {
+            if (mode == BackupRestoreMode.replace) {
+              for (final taskId in existingTaskIds) {
+                await scheduler.cancelTaskReminder(taskId);
+              }
+              for (final scheduleId in existingScheduleIds) {
+                await scheduler.cancelScheduleReminder(scheduleId);
+              }
             }
-            for (final scheduleId in existingScheduleIds) {
-              await scheduler.cancelScheduleReminder(scheduleId);
-            }
+
+            final prefs = await prefsRepo.load(forceRefresh: true);
+            final currentTasks = await taskRepo.listTasks();
+            final currentSchedules = await scheduleRepo.listSchedules();
+            final currentCatalog = await orgRepo.getCatalog();
+
+            await scheduler.resyncAll(
+              tasks: currentTasks,
+              schedules: currentSchedules,
+              taskRemindersEnabled: prefs.taskRemindersEnabled,
+              classRemindersEnabled: prefs.classRemindersEnabled,
+              defaultTaskMinutes: prefs.defaultTaskReminderMinutes,
+              defaultClassMinutes: prefs.defaultClassReminderMinutes,
+              cancelUnscheduled: true,
+            );
+            await widgetUpdater.updateWidgets(
+              tasks: currentTasks,
+              schedules: currentSchedules,
+              catalog: currentCatalog,
+            );
+          } catch (_) {
+            // Post-commit reminder or widget errors must not report a
+            // committed SQLite restore as failed or skip UI refresh.
           }
-
-          final prefs = await prefsRepo.load(forceRefresh: true);
-          final currentTasks = await taskRepo.listTasks();
-          final currentSchedules = await scheduleRepo.listSchedules();
-          final currentCatalog = await orgRepo.getCatalog();
-
-          await scheduler.resyncAll(
-            tasks: currentTasks,
-            schedules: currentSchedules,
-            taskRemindersEnabled: prefs.taskRemindersEnabled,
-            classRemindersEnabled: prefs.classRemindersEnabled,
-            defaultTaskMinutes: prefs.defaultTaskReminderMinutes,
-            defaultClassMinutes: prefs.defaultClassReminderMinutes,
-            cancelUnscheduled: true,
-          );
-          await widgetUpdater.updateWidgets(
-            tasks: currentTasks,
-            schedules: currentSchedules,
-            catalog: currentCatalog,
-          );
           return restoreResult;
         });
       }
@@ -240,7 +252,6 @@ class BackupActions extends Notifier<AsyncValue<void>> {
   }
 }
 
-final backupActionsProvider =
-    NotifierProvider.autoDispose<BackupActions, AsyncValue<void>>(
-      BackupActions.new,
-    );
+final backupActionsProvider = NotifierProvider<BackupActions, AsyncValue<void>>(
+  BackupActions.new,
+);
