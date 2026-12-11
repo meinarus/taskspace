@@ -71,7 +71,17 @@ class MainActivity : FlutterActivity() {
                             type = "application/json"
                             putExtra(Intent.EXTRA_TITLE, fileName)
                         }
-                        startActivityForResult(intent, REQUEST_EXPORT_BACKUP)
+                        try {
+                            startActivityForResult(intent, REQUEST_EXPORT_BACKUP)
+                        } catch (error: Exception) {
+                            pendingExportResult = null
+                            pendingExportContent = null
+                            result.error(
+                                "picker_unavailable",
+                                error.message ?: "Could not open the file saver.",
+                                null,
+                            )
+                        }
                     }
                     "importJson" -> {
                         if (pendingExportResult != null || pendingImportResult != null) {
@@ -82,9 +92,17 @@ class MainActivity : FlutterActivity() {
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
-                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
                         }
-                        startActivityForResult(intent, REQUEST_IMPORT_BACKUP)
+                        try {
+                            startActivityForResult(intent, REQUEST_IMPORT_BACKUP)
+                        } catch (error: Exception) {
+                            pendingImportResult = null
+                            result.error(
+                                "picker_unavailable",
+                                error.message ?: "Could not open the file picker.",
+                                null,
+                            )
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -114,7 +132,14 @@ class MainActivity : FlutterActivity() {
                     return
                 }
                 try {
-                    contentResolver.openOutputStream(uri)?.use { stream ->
+                    val outputStream = try {
+                        contentResolver.openOutputStream(uri, "wt")
+                    } catch (_: IllegalArgumentException) {
+                        contentResolver.openOutputStream(uri)
+                    } catch (_: UnsupportedOperationException) {
+                        contentResolver.openOutputStream(uri)
+                    }
+                    outputStream?.use { stream ->
                         stream.write(content.toByteArray(Charsets.UTF_8))
                         stream.flush()
                     } ?: run {
